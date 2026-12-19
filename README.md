@@ -1,5 +1,7 @@
 <div align="center">
 
+![Android WorkSpace banner](screenshots/banner.png)
+
 # Android WorkSpace
 
 **Antigravity, Codex & OpenCode — right in your pocket.**
