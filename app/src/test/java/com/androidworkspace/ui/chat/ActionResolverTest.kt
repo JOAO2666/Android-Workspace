@@ -827,4 +827,29 @@ class ActionResolverTest {
         )
         assertEquals("ANTIGRAVITY_COMMANDS", grepTarget)
     }
+
+    @Test
+    fun testResolveActionType_openCodeToolsAndTargets() {
+        assertEquals(ToolActionType.READ, ActionResolver.resolveActionType("list"))
+        assertEquals(ToolActionType.READ, ActionResolver.resolveActionType("todoread"))
+        assertEquals(ToolActionType.EDIT, ActionResolver.resolveActionType("patch"))
+        assertEquals(ToolActionType.WRITE, ActionResolver.resolveActionType("todowrite"))
+        assertEquals(ToolActionType.SEARCH, ActionResolver.resolveActionType("grep"))
+        assertEquals(ToolActionType.SEARCH, ActionResolver.resolveActionType("glob"))
+        assertEquals(ToolActionType.SEARCH, ActionResolver.resolveActionType("webfetch"))
+        assertEquals(ToolActionType.SUBAGENT, ActionResolver.resolveActionType("task"))
+
+        assertEquals(
+            "*.kt",
+            ActionResolver.extractTarget("glob", """{"pattern": "*.kt"}""", 40)
+        )
+        assertEquals(
+            "https://opencode.ai/docs",
+            ActionResolver.extractTarget("webfetch", """{"url": "https://opencode.ai/docs"}""", 40)
+        )
+        assertEquals(
+            "explore (Find auth flow)",
+            ActionResolver.extractTarget("task", """{"subagent_type": "explore", "description": "Find auth flow"}""", 40)
+        )
+    }
 }

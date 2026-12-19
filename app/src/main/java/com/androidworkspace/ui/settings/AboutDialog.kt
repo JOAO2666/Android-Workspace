@@ -1,5 +1,8 @@
 package com.androidworkspace.ui.settings
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -19,10 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -128,19 +132,33 @@ fun AboutDialog(
                 )
 
                 AboutLinkRow(
-                    icon = Icons.Default.Person,
-                    title = "Instagram",
-                    subtitle = "@theandroidlord",
+                    icon = Icons.Default.Favorite,
+                    title = "GitHub Sponsor",
+                    subtitle = "github.com/sponsors/theandroidlord",
                     enabled = true,
-                    onClick = { openExternalUrl(context, "https://instagram.com/theandroidlord") }
+                    onClick = { openExternalUrl(context, "https://github.com/sponsors/theandroidlord") }
                 )
 
                 AboutLinkRow(
-                    icon = Icons.Default.Forum,
-                    title = "Telegram",
-                    subtitle = "@theandroidlord",
+                    icon = Icons.Default.AccountBalanceWallet,
+                    title = "UPI Donate",
+                    subtitle = "theandroidlord@aubank",
                     enabled = true,
-                    onClick = { openExternalUrl(context, "https://t.me/theandroidlord") }
+                    onClick = { copyUpiId(context, "theandroidlord@aubank") },
+                    trailingAction = {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy UPI ID",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+                Text(
+                    text = "Tap to copy the UPI ID and paste it in your UPI app.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
 
                 AboutLinkRow(
@@ -166,7 +184,8 @@ private fun AboutLinkRow(
     title: String,
     subtitle: String,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trailingAction: (@Composable () -> Unit)? = null
 ) {
     Surface(
         onClick = onClick,
@@ -207,7 +226,9 @@ private fun AboutLinkRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (enabled) {
+            if (trailingAction != null) {
+                trailingAction()
+            } else if (enabled) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = null,
@@ -222,10 +243,18 @@ private fun AboutLinkRow(
 private fun openExternalUrl(context: Context, url: String) {
     runCatching {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
         context.startActivity(intent)
     }.onFailure {
         Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
     }
+}
+
+private fun copyUpiId(context: Context, upiId: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    clipboard?.setPrimaryClip(ClipData.newPlainText("UPI ID", upiId))
+    Toast.makeText(context, "Copied UPI ID: $upiId", Toast.LENGTH_SHORT).show()
 }

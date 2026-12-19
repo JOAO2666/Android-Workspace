@@ -400,8 +400,8 @@ class AlpineManager(private val context: Context) {
                 fi
 
                 CMD=""
-                PKGS=""
                 for arg in "${'$'}@"; do
+                    shift
                     case "${'$'}arg" in
                         -y|--yes|-q|--quiet) continue ;;
                     esac
@@ -409,34 +409,34 @@ class AlpineManager(private val context: Context) {
                         CMD="${'$'}arg"
                     else
                         case "${'$'}arg" in
-                            python) PKGS="${'$'}PKGS python3 py3-pip" ;;
-                            pip) PKGS="${'$'}PKGS py3-pip" ;;
-                            *) PKGS="${'$'}PKGS ${'$'}arg" ;;
+                            python) set -- "${'$'}@" python3 py3-pip ;;
+                            pip) set -- "${'$'}@" py3-pip ;;
+                            *) set -- "${'$'}@" "${'$'}arg" ;;
                         esac
                     fi
                 done
 
                 case "${'$'}CMD" in
                     install|add)
-                        exec "${'$'}APK" add ${'$'}PKGS
+                        exec "${'$'}APK" add "${'$'}@"
                         ;;
                     uninstall|remove|del)
-                        exec "${'$'}APK" del ${'$'}PKGS
+                        exec "${'$'}APK" del "${'$'}@"
                         ;;
                     update|refresh)
-                        exec "${'$'}APK" update ${'$'}PKGS
+                        exec "${'$'}APK" update "${'$'}@"
                         ;;
                     upgrade)
-                        exec "${'$'}APK" upgrade ${'$'}PKGS
+                        exec "${'$'}APK" upgrade "${'$'}@"
                         ;;
                     search)
-                        exec "${'$'}APK" search ${'$'}PKGS
+                        exec "${'$'}APK" search "${'$'}@"
                         ;;
                     info|show)
-                        exec "${'$'}APK" info ${'$'}PKGS
+                        exec "${'$'}APK" info "${'$'}@"
                         ;;
                     list-installed)
-                        exec "${'$'}APK" list --installed ${'$'}PKGS
+                        exec "${'$'}APK" list --installed "${'$'}@"
                         ;;
                     --version|-v)
                         echo "Agya pkg wrapper 1.2.20 (apk parity)"
@@ -448,7 +448,7 @@ class AlpineManager(private val context: Context) {
                         exit 0
                         ;;
                     *)
-                        exec "${'$'}APK" "${'$'}CMD" ${'$'}PKGS
+                        exec "${'$'}APK" "${'$'}CMD" "${'$'}@"
                         ;;
                 esac
             """.trimIndent() + "\n"
@@ -619,21 +619,23 @@ EOF
                                     } else ""
                                 } catch (_: Exception) { "" }
 
+                                val q = { s: String -> "'" + s.replace("'", "'\\''") + "'" }
+                                if (name.any { it == '\n' || it == '\r' || it == '\u0000' || it == '/' }) return@forEach
                                 val execCommand = when {
                                     isBusybox ->
-                                        "exec \"${ldMusl.absolutePath}\" --library-path \"$libDirs\" \"${targetAlpineDir.absolutePath}/bin/busybox\" \"$name\" \"${'$'}@\""
+                                        "exec ${q(ldMusl.absolutePath)} --library-path ${q(libDirs)} ${q("${targetAlpineDir.absolutePath}/bin/busybox")} ${q(name)} \"${'$'}@\""
                                     firstLine.startsWith("#!") && firstLine.contains("python") ->
-                                        "exec \"${binDir.absolutePath}/python3\" \"${file.absolutePath}\" \"${'$'}@\""
+                                        "exec ${q("${binDir.absolutePath}/python3")} ${q(file.absolutePath)} \"${'$'}@\""
                                     firstLine.startsWith("#!") && (firstLine.contains("sh") || firstLine.contains("bash")) ->
-                                        "exec \"${ldMusl.absolutePath}\" --library-path \"$libDirs\" \"${targetAlpineDir.absolutePath}/bin/sh\" \"${file.absolutePath}\" \"${'$'}@\""
+                                        "exec ${q(ldMusl.absolutePath)} --library-path ${q(libDirs)} ${q("${targetAlpineDir.absolutePath}/bin/sh")} ${q(file.absolutePath)} \"${'$'}@\""
                                     else ->
-                                        "exec \"${ldMusl.absolutePath}\" --library-path \"$libDirs\" \"${file.absolutePath}\" \"${'$'}@\""
+                                        "exec ${q(ldMusl.absolutePath)} --library-path ${q(libDirs)} ${q(file.absolutePath)} \"${'$'}@\""
                                 }
 
                                 val wrapperContent = """
                                     #!/system/bin/sh
-                                    export SSL_CERT_FILE="${certFile.absolutePath}"
-                                    export SSL_CERT_DIR="${sslCertsDir.absolutePath}"
+                                    export SSL_CERT_FILE=${q(certFile.absolutePath)}
+                                    export SSL_CERT_DIR=${q(sslCertsDir.absolutePath)}
                                     $execCommand
                                 """.trimIndent() + "\n"
 

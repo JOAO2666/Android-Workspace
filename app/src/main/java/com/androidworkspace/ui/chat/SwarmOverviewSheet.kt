@@ -3,6 +3,8 @@ package com.androidworkspace.ui.chat
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -28,15 +30,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -108,7 +117,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.androidworkspace.ui.theme.LocalReducedMotion
 import androidx.compose.ui.unit.sp
 import com.androidworkspace.model.SwarmBoardMessage
 import com.androidworkspace.model.SwarmSession
@@ -219,6 +230,10 @@ fun SwarmOverviewSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f)
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+                        .only(WindowInsetsSides.Horizontal)
+                )
                 .imePadding()
                 .padding(horizontal = 16.dp)
                 .onPreviewKeyEvent { event ->
@@ -253,8 +268,8 @@ fun SwarmOverviewSheet(
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
-                                if (LocalIsDarkTheme.current) Color(0xFF14161B)
-                                else MaterialTheme.colorScheme.inverseSurface
+                                if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
+                                else MaterialTheme.colorScheme.primary
                             )
                             .border(
                                 1.dp,
@@ -366,16 +381,20 @@ fun SwarmOverviewSheet(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Animated Tab Content with Silky Transitions
+            val swarmReducedMotion = LocalReducedMotion.current
             val subtleFadeSpec = AgyMotion.subtleFadeSpec()
+            val tabSlideSpec = AgyMotion.spatialDefaultSpec<IntOffset>(swarmReducedMotion)
             AnimatedContent(
                 targetState = selectedTabIndex,
                 transitionSpec = {
-                    if (targetState > initialState) {
-                        (slideInHorizontally { width -> width } + fadeIn(animationSpec = subtleFadeSpec))
-                            .togetherWith(slideOutHorizontally { width -> -width } + fadeOut(animationSpec = subtleFadeSpec))
+                    if (swarmReducedMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else if (targetState > initialState) {
+                        (slideInHorizontally(animationSpec = tabSlideSpec) { width -> width } + fadeIn(animationSpec = subtleFadeSpec))
+                            .togetherWith(slideOutHorizontally(animationSpec = tabSlideSpec) { width -> -width } + fadeOut(animationSpec = subtleFadeSpec))
                     } else {
-                        (slideInHorizontally { width -> -width } + fadeIn(animationSpec = subtleFadeSpec))
-                            .togetherWith(slideOutHorizontally { width -> width } + fadeOut(animationSpec = subtleFadeSpec))
+                        (slideInHorizontally(animationSpec = tabSlideSpec) { width -> -width } + fadeIn(animationSpec = subtleFadeSpec))
+                            .togetherWith(slideOutHorizontally(animationSpec = tabSlideSpec) { width -> width } + fadeOut(animationSpec = subtleFadeSpec))
                     }
                 },
                 label = "swarm_tab_transition",
@@ -403,8 +422,8 @@ fun SwarmOverviewSheet(
                                             .size(56.dp)
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(
-                                                if (LocalIsDarkTheme.current) Color(0xFF14161B)
-                                                else MaterialTheme.colorScheme.inverseSurface
+                                                if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
+                                                else MaterialTheme.colorScheme.primary
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -900,8 +919,8 @@ fun SwarmWorkerCard(
 
                         AnimatedVisibility(
                             visible = isThinkingExpanded,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
+                            enter = expandVertically(AgyMotion.cardMorphIntSize()) + fadeIn(AgyMotion.subtleFadeSpec()),
+                            exit = shrinkVertically(AgyMotion.cardMorphIntSize()) + fadeOut(AgyMotion.subtleFadeSpec())
                         ) {
                             Column {
                                 Spacer(modifier = Modifier.height(6.dp))

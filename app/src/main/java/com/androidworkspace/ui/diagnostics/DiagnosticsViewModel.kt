@@ -60,6 +60,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     val uiState: StateFlow<DiagnosticsUiState> = _uiState.asStateFlow()
 
     private var sessionService: AgySessionService? = null
+    private var isServiceBound: Boolean = false
     private var currentPtySession: PtySession? = null
     private var ptyJob: Job? = null
     private var isStartingPty: Boolean = false
@@ -86,14 +87,30 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
 
     init {
         refreshDiagnostics()
-        bindSessionService()
+        ensureServiceBound()
     }
 
-    private fun bindSessionService() {
+    fun ensureServiceBound() {
+        if (isServiceBound) return
         val app = getApplication<Application>()
         AgySessionService.startService(app)
         val intent = Intent(app, AgySessionService::class.java)
-        app.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        isServiceBound = try {
+            app.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun releaseResources() {
+        terminatePty()
+        if (isServiceBound) {
+            try {
+                getApplication<Application>().unbindService(serviceConnection)
+            } catch (_: Exception) {}
+            isServiceBound = false
+        }
+        sessionService = null
     }
 
     fun refreshDiagnostics() {
@@ -119,6 +136,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         errorMessage = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(

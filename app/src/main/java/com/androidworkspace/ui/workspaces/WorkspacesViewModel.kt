@@ -744,6 +744,9 @@ class WorkspacesViewModel(application: Application) : AndroidViewModel(applicati
                         _workspaceFiles.value = _workspaceFiles.value.map {
                             if (it.path == updatedItem.path) updatedItem else it
                         }
+                        _searchResults.value = _searchResults.value.map { result ->
+                            if (result.item.path == updatedItem.path) result.copy(item = updatedItem) else result
+                        }
                         val parentRel = relPath.substringBeforeLast('/', missingDelimiterValue = "")
                         treeChildrenCache[parentRel]?.let { cached ->
                             treeChildrenCache[parentRel] = cached.map {

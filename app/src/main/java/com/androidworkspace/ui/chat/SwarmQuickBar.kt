@@ -1,7 +1,9 @@
 package com.androidworkspace.ui.chat
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,17 +14,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Architecture
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -30,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.androidworkspace.ui.theme.AgyMotion
 
 /**
  * Quick-command horizontal toolbar above prompt input for Teamwork, Swarm,
@@ -47,12 +54,12 @@ fun SwarmQuickBar(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(scrollState)
-            .padding(horizontal = 14.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SwarmChip(
-            icon = Icons.Default.Groups,
+            icon = Icons.Rounded.Forum,
             label = "Swarm Board",
             description = "Open Swarm Board",
             isPrimary = true,
@@ -60,37 +67,37 @@ fun SwarmQuickBar(
         )
 
         SwarmChip(
-            icon = Icons.Default.Hub,
+            icon = Icons.Rounded.Hub,
             label = "/teamwork",
             onClick = { onCommandClick("/teamwork ") }
         )
 
         SwarmChip(
-            icon = Icons.Default.Bolt,
+            icon = Icons.Rounded.FastForward,
             label = "/teamwork (auto)",
             onClick = { onCommandClick("/teamwork [skip-interview] ") }
         )
 
         SwarmChip(
-            icon = Icons.Default.Groups,
+            icon = Icons.Rounded.Groups,
             label = "/swarm",
             onClick = { onCommandClick("/swarm ") }
         )
 
         SwarmChip(
-            icon = Icons.Default.AccountTree,
+            icon = Icons.Rounded.AccountTree,
             label = "/workflow",
             onClick = { onCommandClick("/workflow ") }
         )
 
         SwarmChip(
-            icon = Icons.Default.Description,
+            icon = Icons.Rounded.Architecture,
             label = "/plan",
             onClick = { onCommandClick("/plan ") }
         )
 
         SwarmChip(
-            icon = Icons.Default.Bolt,
+            icon = Icons.Rounded.Bolt,
             label = "/boost",
             onClick = { onCommandClick("/boost ") }
         )
@@ -105,12 +112,21 @@ private fun SwarmChip(
     isPrimary: Boolean = false,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val chipCorner by animateDpAsState(
+        targetValue = if (isPressed) 12.dp else 20.dp,
+        animationSpec = AgyMotion.spatialFast(),
+        label = "swarm_chip_corner"
+    )
+
     Box(
         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
         contentAlignment = Alignment.Center
     ) {
         AssistChip(
             onClick = onClick,
+            interactionSource = interactionSource,
             label = {
                 Text(
                     text = label,
@@ -122,23 +138,28 @@ private fun SwarmChip(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(AssistChipDefaults.IconSize)
                 )
             },
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(chipCorner),
             colors = AssistChipDefaults.assistChipColors(
-                containerColor = if (isPrimary) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHigh,
-                labelColor = if (isPrimary) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurface,
-                leadingIconContentColor = if (isPrimary) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.primary
+                containerColor = if (isPrimary) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                labelColor = if (isPrimary) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                leadingIconContentColor = if (isPrimary) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
             ),
-            border = BorderStroke(
-                0.5.dp,
-                if (isPrimary) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            ),
+            border = null,
             modifier = Modifier.semantics {
                 contentDescription = description
             }

@@ -61,14 +61,21 @@ class ChatLogger private constructor(private val context: Context) {
          */
         fun sanitizeLogText(text: String): String {
             var s = text
-            s = s.replace(Regex("""code=[a-zA-Z0-9_\-\.\/]+""", RegexOption.IGNORE_CASE), "code=[REDACTED]")
-            s = s.replace(Regex("""Bearer\s+[a-zA-Z0-9_\-\.+\/=]+""", RegexOption.IGNORE_CASE), "Bearer [REDACTED]")
+            s = s.replace(Regex("""\b(?:code|access_token|refresh_token|id_token|api_key|apikey|client_secret|secret|password)=[a-zA-Z0-9_\-\.\/+=]+""", RegexOption.IGNORE_CASE)) { m ->
+                val eq = m.value.indexOf('=')
+                "${m.value.substring(0, eq + 1)}[REDACTED]"
+            }
+            s = s.replace(Regex("""(?:Bearer|Basic|Token)\s+[a-zA-Z0-9_\-\.+\/=]+""", RegexOption.IGNORE_CASE)) { m ->
+                val scheme = m.value.substringBefore(' ')
+                "$scheme [REDACTED]"
+            }
             s = s.replace(Regex("""ya29\.[a-zA-Z0-9_\-\.]+"""), "ya29.[REDACTED]")
             s = s.replace(Regex("""(?<![:\w])1//[a-zA-Z0-9_\-\.]{4,}"""), "1//[REDACTED]")
             s = s.replace(Regex("""\bAIza[0-9A-Za-z_\-]{6,}"""), "AIza[REDACTED]")
-            s = s.replace(Regex("""\bsk-[a-zA-Z0-9_\-]{6,}"""), "sk-[REDACTED]")
-            s = s.replace(Regex("""\bghp_[a-zA-Z0-9_]{6,}"""), "ghp_[REDACTED]")
-            s = s.replace(Regex("""client_secret=[a-zA-Z0-9_\-]+""", RegexOption.IGNORE_CASE), "client_secret=[REDACTED]")
+            s = s.replace(Regex("""\b(?:sk|oc)-[a-zA-Z0-9_\-]{6,}"""), "sk-[REDACTED]")
+            s = s.replace(Regex("""\b(?:ghp|gho|ghu|github_pat)_[a-zA-Z0-9_]{6,}"""), "ghp_[REDACTED]")
+            s = s.replace(Regex("""\bgsk_[a-zA-Z0-9_\-]{6,}"""), "gsk_[REDACTED]")
+            s = s.replace(Regex("""\bxai-[a-zA-Z0-9_\-]{6,}"""), "xai-[REDACTED]")
             s = s.replace(
                 Regex("""(\\"(?:access_token|refresh_token|id_token|api_key|client_secret)\\"\s*:\s*\\")[^"\\]*(\\")""", RegexOption.IGNORE_CASE),
                 "$1[REDACTED]$2"
@@ -306,11 +313,21 @@ class ChatLogger private constructor(private val context: Context) {
                 }
             }
             clipboard.setPrimaryClip(clip)
-            Toast.makeText(context, "Copied full chat log (${_logs.value.size} entries)", Toast.LENGTH_SHORT).show()
+            showToastSafe("Copied full chat log (${_logs.value.size} entries)", Toast.LENGTH_SHORT)
             true
         } catch (e: Exception) {
-            Toast.makeText(context, "Failed to copy logs: ${e.message}", Toast.LENGTH_SHORT).show()
+            showToastSafe("Failed to copy logs: ${e.message}", Toast.LENGTH_SHORT)
             false
+        }
+    }
+
+    private fun showToastSafe(message: String, duration: Int) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            Toast.makeText(context, message, duration).show()
+        } else {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                Toast.makeText(context, message, duration).show()
+            }
         }
     }
 
@@ -341,12 +358,17 @@ class ChatLogger private constructor(private val context: Context) {
 
                 val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
                 if (uri != null) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(report.toByteArray(Charsets.UTF_8))
+                    try {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(report.toByteArray(Charsets.UTF_8))
+                        } ?: throw java.io.IOException("Unable to open MediaStore output stream")
+                        contentValues.clear()
+                        contentValues.put(MediaStore.Downloads.IS_PENDING, 0)
+                        context.contentResolver.update(uri, contentValues, null, null)
+                    } catch (writeErr: Exception) {
+                        runCatching { context.contentResolver.delete(uri, null, null) }
+                        throw writeErr
                     }
-                    contentValues.clear()
-                    contentValues.put(MediaStore.Downloads.IS_PENDING, 0)
-                    context.contentResolver.update(uri, contentValues, null, null)
                 }
             } else {
                 val publicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AndroidWorkspace")
@@ -377,10 +399,10 @@ class ChatLogger private constructor(private val context: Context) {
             }
             context.startActivity(chooser)
 
-            Toast.makeText(context, "Exported to Downloads/AndroidWorkspace/$filename", Toast.LENGTH_LONG).show()
+            showToastSafe("Exported to Downloads/AndroidWorkspace/$filename", Toast.LENGTH_LONG)
             return cacheFile
         } catch (e: Exception) {
-            Toast.makeText(context, "Failed to export: ${e.message}", Toast.LENGTH_SHORT).show()
+            showToastSafe("Failed to export: ${e.message}", Toast.LENGTH_SHORT)
             Log.e(TAG, "Export failed", e)
             return null
         }
@@ -399,7 +421,8 @@ class ChatLogger private constructor(private val context: Context) {
                     val parent = logFile.parentFile
                     if (parent != null && parent.exists()) {
                         parent.listFiles { file ->
-                            file.name.startsWith(logFile.name) && file.name != logFile.name
+                            val suffix = file.name.removePrefix(logFile.name)
+                            file.name.startsWith("${logFile.name}.") && suffix.removePrefix(".").toIntOrNull() != null
                         }?.forEach { it.delete() }
                     }
                 } catch (_: Exception) {}

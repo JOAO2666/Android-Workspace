@@ -2,14 +2,11 @@ package com.androidworkspace.ui.theme
 
 import android.app.Activity
 import android.content.Context
-import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -30,11 +27,11 @@ val LocalIsDarkTheme = staticCompositionLocalOf { false }
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
 val ExpressiveShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(14.dp),
     large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 private fun readReducedMotion(context: Context): Boolean = try {
@@ -50,7 +47,7 @@ private fun readReducedMotion(context: Context): Boolean = try {
 @Composable
 fun AgyConsoleTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
+    themePalette: AppThemePalette = AppThemePalette.PALE_MIST,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -69,12 +66,8 @@ fun AgyConsoleTheme(
         }
     }
 
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> ExpressiveDarkColorScheme
-        else -> ExpressiveLightColorScheme
+    val colorScheme = remember(darkTheme, themePalette) {
+        if (darkTheme) themePalette.darkScheme else themePalette.lightScheme
     }
 
     val view = LocalView.current

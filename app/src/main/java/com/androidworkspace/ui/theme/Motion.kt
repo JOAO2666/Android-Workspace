@@ -1,69 +1,105 @@
 package com.androidworkspace.ui.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 
 /**
  * Spring physics parameters and easing curves honoring Material 3 Expressive guidelines.
+ * Spatial springs move position/size/shape; effects springs animate color and alpha without overshoot.
  */
 object AgyMotion {
-    // Standard Material Design 3 Expressive easing curves
+    // Standard Material Design 3 Expressive easing curves (retained for compatibility)
     val EmphasizedEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
     val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
     val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
 
-    // Snappy bounce for incoming tokens and reactive elements
+    // Calibrated M3 Expressive spatial & effects tokens
     private val QuickBounce = spring<Float>(
-        dampingRatio = 0.70f,
-        stiffness = Spring.StiffnessMedium
+        dampingRatio = 0.65f,
+        stiffness = 800f
     )
 
-    // Smooth container morphing for expanding cards and diff viewers
     private val CardMorph = spring<Float>(
-        dampingRatio = 0.75f,
-        stiffness = Spring.StiffnessMediumLow
+        dampingRatio = 0.80f,
+        stiffness = 380f
     )
 
-    // IntSize spring for animateContentSize container transitions
     private val CardMorphIntSize = spring<IntSize>(
-        dampingRatio = 0.75f,
-        stiffness = Spring.StiffnessMediumLow
+        dampingRatio = 0.80f,
+        stiffness = 380f
     )
 
-    // Gentle emphasized spring for bottom sheets and large container transformations
     private val EmphasizedMorph = spring<IntSize>(
         dampingRatio = 0.80f,
-        stiffness = Spring.StiffnessLow
+        stiffness = 200f
     )
 
-    // Tactile squish on button press and chevron rotations
     private val ButtonSquish = spring<Float>(
         dampingRatio = 0.60f,
-        stiffness = Spring.StiffnessHigh
+        stiffness = 800f
     )
 
-    // Subtle fade spec for contextual action chips and pop-in items
-    private val SubtleFadeSpec = tween<Float>(
-        durationMillis = 200,
-        easing = FastOutSlowInEasing
+    // Effects springs: critically damped (no overshoot) for opacity and color
+    private val SubtleFadeSpec = spring<Float>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 1600f
     )
 
-    // Smooth slide spec for directional transitions
-    private val SlideSpec = tween<IntOffset>(
-        durationMillis = 250,
-        easing = FastOutSlowInEasing
+    private val SlideSpec = spring<IntOffset>(
+        dampingRatio = 0.80f,
+        stiffness = 380f
     )
+
+    fun <T> spatialFastSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else spring(dampingRatio = 0.6f, stiffness = 800f)
+
+    fun <T> spatialDefaultSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else spring(dampingRatio = 0.8f, stiffness = 380f)
+
+    fun <T> spatialSlowSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else spring(dampingRatio = 0.8f, stiffness = 200f)
+
+    fun <T> effectsFastSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 3800f)
+
+    fun <T> effectsDefaultSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1600f)
+
+    fun <T> effectsSlowSpec(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f)
 
     fun <T> specOrSnap(spec: FiniteAnimationSpec<T>, reducedMotion: Boolean): FiniteAnimationSpec<T> =
         if (reducedMotion) snap() else spec
+
+    @Composable
+    fun <T> spatialFast(): FiniteAnimationSpec<T> =
+        spatialFastSpec(LocalReducedMotion.current)
+
+    @Composable
+    fun <T> spatialDefault(): FiniteAnimationSpec<T> =
+        spatialDefaultSpec(LocalReducedMotion.current)
+
+    @Composable
+    fun <T> spatialSlow(): FiniteAnimationSpec<T> =
+        spatialSlowSpec(LocalReducedMotion.current)
+
+    @Composable
+    fun <T> effectsFast(): FiniteAnimationSpec<T> =
+        effectsFastSpec(LocalReducedMotion.current)
+
+    @Composable
+    fun <T> effectsDefault(): FiniteAnimationSpec<T> =
+        effectsDefaultSpec(LocalReducedMotion.current)
+
+    @Composable
+    fun <T> effectsSlow(): FiniteAnimationSpec<T> =
+        effectsSlowSpec(LocalReducedMotion.current)
 
     @Composable
     fun quickBounce(): FiniteAnimationSpec<Float> =

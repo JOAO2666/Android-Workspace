@@ -18,20 +18,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -116,7 +122,7 @@ fun AuthBottomSheet(
         }
     )
     val scope = rememberCoroutineScope()
-    var verificationCode by rememberSaveable { mutableStateOf("") }
+    var verificationCode by remember(authEvent.url) { mutableStateOf("") }
     var isCodeVisible by rememberSaveable { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
     val authManager = remember(context) { AuthManager(context) }
@@ -151,9 +157,12 @@ fun AuthBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+                        .only(WindowInsetsSides.Horizontal)
+                )
                 .verticalScroll(rememberScrollState())
                 .imePadding()
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             // Header Row
@@ -161,20 +170,11 @@ fun AuthBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = "Authentication",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                com.androidworkspace.ui.components.EngineLogo(
+                    engine = com.androidworkspace.service.EngineType.AGY,
+                    size = 42.dp,
+                    contentDescription = null
+                )
 
                 Spacer(modifier = Modifier.width(14.dp))
 
@@ -186,7 +186,7 @@ fun AuthBottomSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Agya Engine needs authorization to proceed",
+                        text = "Antigravity Engine needs authorization to proceed",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -408,15 +408,15 @@ fun AuthBottomSheet(
                             }
                         },
                         enabled = !isSubmitting && verificationCode.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
                         if (isSubmitting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
+                            com.androidworkspace.ui.components.LoadingMorphIndicator(
+                                size = 16.dp,
+                                contentDescription = null
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(

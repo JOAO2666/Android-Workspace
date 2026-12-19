@@ -1,7 +1,13 @@
 package com.androidworkspace.ui.diagnostics
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -115,6 +122,13 @@ fun DiagnosticsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var inputCommand by rememberSaveable { mutableStateOf("") }
 
+    DisposableEffect(viewModel) {
+        viewModel.ensureServiceBound()
+        onDispose {
+            viewModel.releaseResources()
+        }
+    }
+
     LaunchedEffect(uiState.clipboardNotice) {
         uiState.clipboardNotice?.let { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -141,7 +155,7 @@ fun DiagnosticsScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Agya Diagnostics",
+                            text = "System Diagnostics",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -188,8 +202,8 @@ fun DiagnosticsScreen(
                 enabled = uiState.diagnostics.isSupported && !uiState.isRunning,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 54.dp),
-                shape = MaterialTheme.shapes.large,
+                    .defaultMinSize(minHeight = 56.dp),
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
@@ -228,7 +242,18 @@ fun DiagnosticsScreen(
             }
 
             // 3. Error Banner (if any)
-            AnimatedVisibility(visible = uiState.errorMessage != null) {
+            val diagReducedMotion = LocalReducedMotion.current
+            AnimatedVisibility(
+                visible = uiState.errorMessage != null,
+                enter = if (diagReducedMotion) EnterTransition.None else {
+                    fadeIn(com.androidworkspace.ui.theme.AgyMotion.effectsDefault()) +
+                        expandVertically(com.androidworkspace.ui.theme.AgyMotion.cardMorphIntSize())
+                },
+                exit = if (diagReducedMotion) ExitTransition.None else {
+                    fadeOut(com.androidworkspace.ui.theme.AgyMotion.effectsDefault()) +
+                        shrinkVertically(com.androidworkspace.ui.theme.AgyMotion.cardMorphIntSize())
+                }
+            ) {
                 uiState.errorMessage?.let { error ->
                     Card(
                         colors = CardDefaults.cardColors(
@@ -397,6 +422,8 @@ fun OutputPanel(
     onCopy: (String) -> Unit
 ) {
     val rawOutputText = when {
+        result.stdout.isNotBlank() && result.stderr.isNotBlank() ->
+            "${result.stdout.trimEnd()}\n\n[stderr]\n${result.stderr.trimEnd()}"
         result.stdout.isNotBlank() -> result.stdout
         result.stderr.isNotBlank() -> result.stderr
         else -> "(No standard output received)"
@@ -441,7 +468,7 @@ fun OutputPanel(
                 // Copy Log Button (User Requested)
                 FilledTonalButton(
                     onClick = { onCopy(rawOutputText) },
-                    shape = MaterialTheme.shapes.small,
+                    shape = CircleShape,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Icon(
@@ -560,7 +587,7 @@ fun PtySessionCard(
                 ) {
                     OutlinedButton(
                         onClick = onInterrupt,
-                        shape = MaterialTheme.shapes.small,
+                        shape = CircleShape,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
                         Text("Ctrl+C")
@@ -591,7 +618,7 @@ fun PtySessionCard(
                     Button(
                         onClick = onSendInput,
                         enabled = inputCommand.isNotBlank(),
-                        shape = MaterialTheme.shapes.small,
+                        shape = CircleShape,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
                         Text("Send")

@@ -27,6 +27,7 @@ sealed class WidgetRequest {
     data object OpenWorkspaces : WidgetRequest()
     data object OpenTerminal : WidgetRequest()
     data object OpenSetup : WidgetRequest()
+    data class OpenTodo(val openNewSheet: Boolean = false) : WidgetRequest()
     data class SwitchWorkspace(val path: String) : WidgetRequest()
 }
 
@@ -44,6 +45,10 @@ object WidgetDeepLinkRouter {
             "/chat" -> WidgetRequest.OpenChat
             "/usage" -> WidgetRequest.OpenUsage
             "/setup" -> WidgetRequest.OpenSetup
+            "/todo" -> {
+                val openNew = data.getQueryParameter("new")?.equals("true", ignoreCase = true) == true
+                WidgetRequest.OpenTodo(openNewSheet = openNew)
+            }
             else -> null
         }
         if (req != null) {
@@ -58,11 +63,8 @@ object WidgetDeepLinkRouter {
     }
 
     fun buildIntent(context: Context, path: String): Intent {
-        val uri = Uri.Builder()
-            .scheme(SCHEME)
-            .authority(HOST)
-            .path(path)
-            .build()
+        val normalizedPath = if (path.startsWith("/")) path else "/$path"
+        val uri = Uri.parse("$SCHEME://$HOST$normalizedPath")
         return Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = uri

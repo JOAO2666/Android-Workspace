@@ -94,6 +94,12 @@ class JetskiAudioServer(private val context: Context) {
     private var audioFocusRequest: AudioFocusRequest? = null
     private var previousAudioMode: Int = AudioManager.MODE_NORMAL
     private var previousSpeakerphone: Boolean = false
+    @Volatile
+    private var audioModeConfigured: Boolean = false
+    @Volatile
+    private var currentTrackVolume: Float = 1.0f
+    private val audioRecordLock = Any()
+    private val audioTrackLock = Any()
 
     private val clientSockets = mutableSetOf<Socket>()
     private val micSubscribers = mutableSetOf<DataOutputStream>()
@@ -143,8 +149,8 @@ class JetskiAudioServer(private val context: Context) {
             _port.value = srv.localPort
 
             configureAudioModeAndFocus()
-            startAudioCapture()
             running.set(true)
+            startAudioCapture()
 
             chatLogger.logVoice(
                 "AUDIO_SERVER_START",
@@ -457,16 +463,20 @@ class JetskiAudioServer(private val context: Context) {
                     "underruns=$finalUnderruns durationMs=$durationMs"
             )
             runCatching {
-                if (!running.get()) {
-                    track.pause()
-                    track.flush()
+                synchronized(audioTrackLock) {
+                    if (audioTrack === track) {
+                        audioTrack = null
+                    }
+                    if (!running.get()) {
+                        track.pause()
+                        track.flush()
+                    }
+                    if (playStarted) {
+                        track.stop()
+                    }
+                    track.release()
                 }
-                if (playStarted) {
-                    track.stop()
-                }
-                track.release()
             }
-            if (audioTrack === track) audioTrack = null
         }
     }
 
@@ -534,7 +544,10 @@ class JetskiAudioServer(private val context: Context) {
                 runCatching { track.release() }
                 return null
             }
-            audioTrack = track
+            runCatching { track.setVolume(currentTrackVolume) }
+            synchronized(audioTrackLock) {
+                audioTrack = track
+            }
             track
         }.onFailure {
             chatLogger.logVoice("AUDIO_TRACK_ERR", "Failed creating AudioTrack: ${it.message}")
@@ -549,7 +562,7 @@ class JetskiAudioServer(private val context: Context) {
         )
         if (rawMinBuf <= 0) {
             chatLogger.logVoice("AUDIO_RECORD_ERR", "Invalid AudioRecord.getMinBufferSize=$rawMinBuf")
-            return
+            throw IllegalStateException("AudioRecord.getMinBufferSize failed ($rawMinBuf)")
         }
         val minBuf = rawMinBuf.coerceAtLeast(FRAME_BYTES * 4)
 
@@ -586,7 +599,11 @@ class JetskiAudioServer(private val context: Context) {
             val silenceBytes = ByteArray(FRAME_BYTES)
 
             while (isActive && running.get()) {
-                val readCount = record.read(pcmShort, 0, FRAME_SAMPLES, AudioRecord.READ_BLOCKING)
+                val readCount = try {
+                    record.read(pcmShort, 0, FRAME_SAMPLES, AudioRecord.READ_BLOCKING)
+                } catch (_: IllegalStateException) {
+                    break
+                }
                 if (readCount < 0) {
                     chatLogger.logVoice("AUDIO_RECORD_ERR", "AudioRecord.read error=$readCount")
                     _rmsDb.value = -60f
@@ -637,25 +654,35 @@ class JetskiAudioServer(private val context: Context) {
     }
 
     private fun releaseAudioCapture() {
-        runCatching { aec?.release() }; aec = null
-        runCatching { noiseSuppressor?.release() }; noiseSuppressor = null
-        runCatching { agc?.release() }; agc = null
-        _isAecActive.value = false
-        runCatching {
-            audioRecord?.stop()
-            audioRecord?.release()
+        synchronized(audioRecordLock) {
+            runCatching { aec?.release() }; aec = null
+            runCatching { noiseSuppressor?.release() }; noiseSuppressor = null
+            runCatching { agc?.release() }; agc = null
+            _isAecActive.value = false
+            val rec = audioRecord
+            audioRecord = null
+            if (rec != null) {
+                runCatching {
+                    rec.stop()
+                    rec.release()
+                }
+            }
         }
-        audioRecord = null
     }
 
     private fun releaseAudioTrack() {
-        runCatching {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.stop()
-            audioTrack?.release()
+        synchronized(audioTrackLock) {
+            val track = audioTrack
+            audioTrack = null
+            if (track != null) {
+                runCatching {
+                    track.pause()
+                    track.flush()
+                    track.stop()
+                    track.release()
+                }
+            }
         }
-        audioTrack = null
     }
 
     private fun hasBluetoothConnectPermission(): Boolean {
@@ -683,6 +710,8 @@ class JetskiAudioServer(private val context: Context) {
         previousAudioMode = audioManager.mode
         @Suppress("DEPRECATION")
         previousSpeakerphone = audioManager.isSpeakerphoneOn
+        audioModeConfigured = true
+        currentTrackVolume = 1.0f
         updateAudioModeForRoute(_selectedRoute.value)
 
         val mainHandler = Handler(Looper.getMainLooper())
@@ -701,15 +730,18 @@ class JetskiAudioServer(private val context: Context) {
                 chatLogger.logVoice("AUDIO_FOCUS", "change=$change")
                 when (change) {
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                        currentTrackVolume = 0.25f
                         audioTrack?.setVolume(0.25f)
                     }
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
                     AudioManager.AUDIOFOCUS_LOSS -> {
                         focusMuted.set(true)
+                        currentTrackVolume = 0f
                         audioTrack?.setVolume(0f)
                     }
                     AudioManager.AUDIOFOCUS_GAIN -> {
                         focusMuted.set(false)
+                        currentTrackVolume = 1.0f
                         audioTrack?.setVolume(1.0f)
                     }
                 }
@@ -730,6 +762,8 @@ class JetskiAudioServer(private val context: Context) {
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         audioFocusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
         audioFocusRequest = null
+        if (!audioModeConfigured) return
+        audioModeConfigured = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { audioManager.clearCommunicationDevice() }
         }

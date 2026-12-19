@@ -54,7 +54,7 @@ data class WidgetQuotaWindow(
     val remainingFraction: Float = -1f,
     val resetsAtEpochMs: Long = 0L
 ) {
-    val hasValidQuota: Boolean get() = remainingFraction >= 0f
+    val hasValidQuota: Boolean get() = remainingFraction.isFinite() && remainingFraction >= 0f
     val remainingPercentInt: Int get() = (remainingFraction.coerceIn(0f, 1f) * 100f).toInt()
 }
 
@@ -68,7 +68,7 @@ data class WidgetQuotaGroup(
     val hasValidQuota: Boolean
         get() = (fiveHour?.hasValidQuota == true) ||
             (weekly?.hasValidQuota == true) ||
-            remainingFraction >= 0f
+            (remainingFraction.isFinite() && remainingFraction >= 0f)
 
     val effectiveFraction: Float
         get() = when {
@@ -105,7 +105,7 @@ data class WidgetStateSnapshot(
 object WidgetStateStore {
     private const val TAG = "WidgetStateStore"
     private const val FILE_NAME = "widget_state_store.json"
-    private const val STALE_SYNCING_MS = 30_000L
+    private const val STALE_SYNCING_MS = 35_000L
     private const val STALE_TRANSIENT_MS = 6_000L
     private val fileLock = Any()
     private val _snapshotFlow = MutableStateFlow<WidgetStateSnapshot?>(null)
@@ -119,9 +119,11 @@ object WidgetStateStore {
         nowMs: Long = System.currentTimeMillis()
     ): WidgetStateSnapshot {
         val file = File(context.filesDir, FILE_NAME)
-        if (!file.exists()) return WidgetStateSnapshot(dailyDate = today)
         return try {
-            val raw = synchronized(fileLock) { file.readText() }
+            val raw = synchronized(fileLock) {
+                if (!file.exists()) return WidgetStateSnapshot(dailyDate = today)
+                file.readText()
+            }
             if (raw.isBlank()) return WidgetStateSnapshot(dailyDate = today)
             val parsed = fromJson(raw)
             val rolledOver = rolloverDailyIfNeeded(parsed, today)
@@ -129,7 +131,9 @@ object WidgetStateStore {
             if (reconciled.refreshState != rolledOver.refreshState) {
                 writeSnapshot(context, reconciled)
             } else {
-                _snapshotFlow.value = reconciled
+                synchronized(fileLock) {
+                    _snapshotFlow.value = reconciled
+                }
             }
             reconciled
         } catch (e: Exception) {
@@ -159,8 +163,8 @@ object WidgetStateStore {
                         StandardCopyOption.REPLACE_EXISTING
                     )
                 }
+                _snapshotFlow.value = snapshot
             }
-            _snapshotFlow.value = snapshot
         } catch (e: Exception) {
             Log.w(TAG, "Failed writing widget state snapshot: ${e.message}")
             runCatching { temp.delete() }
@@ -345,7 +349,7 @@ object WidgetStateStore {
             groupName = group.groupName,
             remainingFraction = primary?.remainingFraction ?: -1f,
             resetsAtEpochMs = primary?.resetsAtEpochMs ?: 0L,
-            fiveHour = fiveHour ?: if (weekly == null) fallback else null,
+            fiveHour = fiveHour ?: fallback,
             weekly = weekly
         )
     }

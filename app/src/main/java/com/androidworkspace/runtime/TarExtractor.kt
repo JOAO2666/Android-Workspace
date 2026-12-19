@@ -226,14 +226,19 @@ object TarExtractor {
                                 skipPadding(input, size)
                                 continue
                             }
-                            deleteIfExists(targetFile)
                             val sourceFile = (hardLinkMap[sourceStripped] ?: sourcePath.toFile())
                             val sourceFilePath = sourceFile.toPath()
-                            if (sourceFile.exists() || Files.isSymbolicLink(sourceFilePath)) {
-                                if (Files.isSymbolicLink(sourceFilePath) || !sourceFilePath.toRealPath().startsWith(destRealPath)) {
+                            if (targetPath == sourcePath || targetPath.normalize() == sourceFilePath.normalize()) {
+                                hardLinkMap[strippedPath] = sourceFile
+                                skipPadding(input, size)
+                                continue
+                            }
+                            if (sourceFile.isFile && !Files.isSymbolicLink(sourceFilePath)) {
+                                if (!sourceFilePath.toRealPath().startsWith(destRealPath)) {
                                     Log.w(TAG, "Hardlink source symlink traversal detected: $strippedPath -> $linkName")
                                     errors.add("Hardlink traversal detected for $strippedPath -> $linkName")
                                 } else {
+                                    deleteIfExists(targetFile)
                                     try {
                                         sourceFile.copyTo(targetFile, overwrite = true)
                                         // BUG-022: Restore file permissions on emulated hardlinks
@@ -244,6 +249,9 @@ object TarExtractor {
                                         errors.add("Hardlink copy error for $strippedPath: ${e.message}")
                                     }
                                 }
+                            } else if (Files.isSymbolicLink(sourceFilePath)) {
+                                Log.w(TAG, "Hardlink source symlink traversal detected: $strippedPath -> $linkName")
+                                errors.add("Hardlink traversal detected for $strippedPath -> $linkName")
                             } else {
                                 errors.add("Hardlink source missing: $linkName")
                             }
@@ -443,6 +451,7 @@ object TarExtractor {
     }
 
     private fun applyFilePermissions(file: File, mode: Int) {
+        if (mode < 0) return
         try {
             val safeMode = mode and 0x1FF
             if (safeMode > 0) {

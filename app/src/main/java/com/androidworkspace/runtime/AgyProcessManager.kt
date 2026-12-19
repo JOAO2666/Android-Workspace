@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -91,6 +92,7 @@ class AgyProcessManager(
         }
         env["AGY_AUTO_UPDATE"] = "0"
 
+        coroutineContext.ensureActive()
         val process = processBuilder.start()
         var stdoutDeferred: Deferred<String>? = null
         var stderrDeferred: Deferred<String>? = null
@@ -147,8 +149,14 @@ class AgyProcessManager(
                 )
             }
 
-            val stdout = stdoutDeferred.await()
-            val stderr = stderrDeferred.await()
+            val stdout = withTimeoutOrNull(2000L) { stdoutDeferred.await() } ?: run {
+                runCatching { process.inputStream.close() }
+                ""
+            }
+            val stderr = withTimeoutOrNull(2000L) { stderrDeferred.await() } ?: run {
+                runCatching { process.errorStream.close() }
+                ""
+            }
             val exitCode = process.exitValue()
 
             val duration = System.currentTimeMillis() - startTime
@@ -200,6 +208,8 @@ class AgyProcessManager(
                 val text = out.toString(Charsets.UTF_8.name())
                 if (truncated) "$text\n... [output truncated at ${maxBytes / (1024 * 1024)} MB]" else text
             }
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
         }.getOrDefault("")
     }
 

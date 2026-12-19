@@ -195,7 +195,7 @@ class PtySession(
         }
     }
 
-    private fun closeDescriptors() {
+    internal fun closeDescriptors() {
         if (descriptorsClosed.compareAndSet(false, true)) {
             writeChannel.close()
             try { writerJob?.cancel() } catch (_: Exception) {}

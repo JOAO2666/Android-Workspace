@@ -93,6 +93,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -149,9 +151,22 @@ fun MessageBubble(
                 contentAlignment = Alignment.CenterEnd
             ) {
                 val maxBubbleWidth = maxWidth * 0.85f
+                val isDarkBubble = com.androidworkspace.ui.theme.LocalIsDarkTheme.current
                 Surface(
                     shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = if (isDarkBubble) {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                    border = if (isDarkBubble) {
+                        null
+                    } else {
+                        androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                        )
+                    },
                     tonalElevation = 0.dp,
                     modifier = Modifier.widthIn(max = maxBubbleWidth)
                 ) {
@@ -254,8 +269,8 @@ fun MessageBubble(
                                     .size(22.dp)
                                     .clip(RoundedCornerShape(7.dp))
                                     .background(
-                                        if (LocalIsDarkTheme.current) Color(0xFF14161B)
-                                        else MaterialTheme.colorScheme.inverseSurface
+                                        if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
+                                        else MaterialTheme.colorScheme.primary
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -293,7 +308,7 @@ fun MessageBubble(
                             IconButton(
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = ClipData.newPlainText("Agya Response", message.content)
+                                    val clip = ClipData.newPlainText("Antigravity Response", message.content)
                                     clipboard.setPrimaryClip(clip)
                                     Toast.makeText(context, "Copied response", Toast.LENGTH_SHORT).show()
                                 },
@@ -336,7 +351,13 @@ fun MessageBubble(
                                 text = stats,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(start = 8.dp)
                             )
                         }
                     }
@@ -1033,6 +1054,7 @@ fun ThinkingAccordionCard(
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = AgyMotion.buttonSquish(),
         label = "thinking_chevron_rotation"
     )
 
@@ -1072,7 +1094,10 @@ fun ThinkingAccordionCard(
                         modifier = Modifier
                             .size(20.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.inverseSurface),
+                            .background(
+                                if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
+                                else MaterialTheme.colorScheme.primary
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(

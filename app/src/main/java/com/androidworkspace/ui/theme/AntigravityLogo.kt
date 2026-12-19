@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -30,7 +29,10 @@ fun AntigravityLogo(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.28f))
-            .background(if (isDark) Color(0xFF14161B) else MaterialTheme.colorScheme.inverseSurface),
+            .background(
+                if (isDark) MaterialTheme.colorScheme.surfaceContainerLowest
+                else MaterialTheme.colorScheme.primary
+            ),
         contentAlignment = Alignment.Center
     ) {
         Image(

@@ -14,14 +14,18 @@ import com.androidworkspace.model.parseChecklistSteps
 import com.androidworkspace.ui.chat.ActionResolver
 import com.androidworkspace.runtime.AuthEvent
 import com.androidworkspace.runtime.AuthManager
+import com.androidworkspace.runtime.CodexInstallManager
 import com.androidworkspace.runtime.DynamicModelRepository
 import com.androidworkspace.runtime.EnvironmentBootstrapper
 import com.androidworkspace.runtime.GlibcSymlinkManager
+import com.androidworkspace.runtime.OpenCodeInstallManager
 import com.androidworkspace.runtime.ProotRunner
 import com.androidworkspace.service.AgySessionService
 import com.androidworkspace.service.AppSettings
 import com.androidworkspace.service.ChatLogger
 import com.androidworkspace.service.ConversationManager
+import com.androidworkspace.service.EngineType
+import com.androidworkspace.service.SafUriUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -199,7 +203,8 @@ class StreamJsonManager private constructor(
 
     private val _turnTokenUsageEvents = MutableSharedFlow<Pair<TokenUsage, String>>(extraBufferCapacity = 16)
     val turnTokenUsageEvents: SharedFlow<Pair<TokenUsage, String>> = _turnTokenUsageEvents.asSharedFlow()
-    private var lastEmittedTurnUsageKey: String? = null
+    private val emittedUsageTotalsByMessageId = HashMap<String, TokenUsage>()
+    private val usageEmitLock = Any()
 
     private val _artifacts = MutableStateFlow<List<ArtifactItem>>(emptyList())
     val artifacts: StateFlow<List<ArtifactItem>> = _artifacts.asStateFlow()
@@ -246,10 +251,32 @@ class StreamJsonManager private constructor(
     private var activeHasCredentials: Boolean? = null
     @Volatile private var deferredRestartPending: Boolean = false
     @Volatile private var deferredWorkspaceSwitchPending: Boolean = false
+    @Volatile private var deferredEngineSwitchPending: Boolean = false
+    @Volatile private var activeEngineType: EngineType = AppSettings.getInstance(context).selectedEngine.value
+    @Volatile private var activeOpenCodeSessionId: String? = null
+    @Volatile private var activeCodexThreadId: String? = null
+    private val knownCodexThreadIds = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val openCodeAdapter by lazy { OpenCodeStreamAdapter(context) }
+    private val codexAdapter by lazy { CodexStreamAdapter(context) }
+    private var openCodeTurnJob: Job? = null
+    private val openCodeCallIdSteps = ConcurrentHashMap<String, Int>()
+
+    data class EngineSwitchState(
+        val isSwitching: Boolean = false,
+        val targetEngine: EngineType? = null,
+        val statusLabel: String = ""
+    )
+
+    private val _engineSwitchState = MutableStateFlow(EngineSwitchState())
+    val engineSwitchState: StateFlow<EngineSwitchState> = _engineSwitchState.asStateFlow()
 
     private val queuedPromptsLock = Any()
     private val _queuedPrompts = MutableStateFlow<List<QueuedPrompt>>(emptyList())
     val queuedPrompts: StateFlow<List<QueuedPrompt>> = _queuedPrompts.asStateFlow()
+
+    @Volatile private var activeLinkedTodo: Pair<String, String>? = null
+    private val _completedTodoTurnEvents = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 8)
+    val completedTodoTurnEvents: SharedFlow<Pair<String, String>> = _completedTodoTurnEvents.asSharedFlow()
 
     // Temporary turn accumulator
     private val agentAccumulatorLock = Any()
@@ -520,11 +547,16 @@ class StreamJsonManager private constructor(
                         withContext(Dispatchers.IO) {
                             sessionMutex.withLock {
                                 val wasAlive = process != null && isProcessAlive(process)
+                                val currentEngine = appSettings.selectedEngine.value
                                 stopSessionLocked()
                                 clearTranscriptStateLocked()
-                                appSettings.setTargetConversation(null)
-                                if (wasAlive && authManager.hasSavedCredentials(bootstrapper.homeDir)) {
-                                    ensureSessionStartedLocked()
+                                if (currentEngine.isExternalCli) {
+                                    clearExternalSessionIdsLocked()
+                                } else {
+                                    appSettings.setTargetConversation(null)
+                                    if (wasAlive && authManager.hasSavedCredentials(bootstrapper.homeDir)) {
+                                        ensureSessionStartedLocked()
+                                    }
                                 }
                             }
                         }
@@ -543,6 +575,56 @@ class StreamJsonManager private constructor(
                         logger.logSettings("AUTO_RESTART_ALPINE", "$activeAlpine -> $newAlpine")
                         Log.i(TAG, "Dynamic alpine environment change ($activeAlpine -> $newAlpine). Restarting session.")
                         restartSession()
+                    }
+                }
+            }
+        }
+        scope.launch {
+            var lastObservedEngine: EngineType = appSettings.selectedEngine.value
+            appSettings.selectedEngine.collect { newEngine ->
+                if (newEngine != lastObservedEngine) {
+                    val previous = lastObservedEngine
+                    lastObservedEngine = newEngine
+                    if (_isGenerating.value) {
+                        deferredEngineSwitchPending = true
+                        logger.logSettings("DEFERRED_ENGINE_CHANGE", "${previous.id} -> ${newEngine.id} (queued, generating)")
+                        Log.i(TAG, "Deferring engine change (${previous.id} -> ${newEngine.id}) until generation completes.")
+                    } else {
+                        logger.logSettings("ENGINE_SWITCH", "${previous.id} -> ${newEngine.id}")
+                        Log.i(TAG, "Engine switched (${previous.id} -> ${newEngine.id}). Stopping previous session.")
+                        _engineSwitchState.value = EngineSwitchState(
+                            isSwitching = true,
+                            targetEngine = newEngine,
+                            statusLabel = "Switching to ${newEngine.displayName}..."
+                        )
+                        val switchStartedAt = System.currentTimeMillis()
+                        try {
+                            withContext(Dispatchers.IO) {
+                                sessionMutex.withLock {
+                                    stopSessionLocked()
+                                    activeEngineType = newEngine
+                                    clearExternalSessionIdsLocked(keepEngine = newEngine)
+                                    _conversationId.value = if (newEngine.isExternalCli) {
+                                        externalSessionIdFor(newEngine)
+                                    } else {
+                                        appSettings.targetConversationId.value
+                                    }
+                                    _activeModel.value = if (newEngine.isExternalCli) {
+                                        appSettings.modelForEngine(newEngine).ifBlank { "${newEngine.id}-default" }
+                                    } else {
+                                        appSettings.selectedModel.value
+                                    }
+                                }
+                            }
+                            val elapsed = System.currentTimeMillis() - switchStartedAt
+                            if (elapsed < 450L) {
+                                kotlinx.coroutines.delay(450L - elapsed)
+                            }
+                        } finally {
+                            if (!deferredEngineSwitchPending) {
+                                _engineSwitchState.value = EngineSwitchState()
+                            }
+                        }
                     }
                 }
             }
@@ -570,12 +652,47 @@ class StreamJsonManager private constructor(
         }
     }
 
+    private fun externalSessionIdFor(engine: EngineType): String? = when (engine) {
+        EngineType.OPENCODE -> activeOpenCodeSessionId
+        EngineType.CODEX -> activeCodexThreadId
+        EngineType.AGY -> null
+    }
+
+    private fun clearExternalSessionIdsLocked(keepEngine: EngineType? = null) {
+        if (keepEngine != EngineType.OPENCODE) activeOpenCodeSessionId = null
+        if (keepEngine != EngineType.CODEX) activeCodexThreadId = null
+    }
+
+    private fun isExternalCliInstalled(engine: EngineType): Boolean = when (engine) {
+        EngineType.OPENCODE -> OpenCodeInstallManager.getInstance(context).isInstalled()
+        EngineType.CODEX -> CodexInstallManager.getInstance(context).isInstalled()
+        EngineType.AGY -> GlibcSymlinkManager(context).isEngineInstalled()
+    }
+
     private fun modelHasEffort(model: String): Boolean =
         !com.androidworkspace.runtime.DynamicModelRepository.supportsEffortFlag(model)
 
     private suspend fun ensureSessionStartedLocked(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val appSettings = AppSettings.getInstance(context)
+            val selectedEngine = appSettings.selectedEngine.value
+            if (selectedEngine.isExternalCli) {
+                if (process != null && isProcessAlive(process)) {
+                    stopSessionLocked()
+                }
+                if (!isExternalCliInstalled(selectedEngine)) {
+                    throw IllegalStateException("${selectedEngine.displayName} is not installed. Tap the Aw logo in Chat to install it.")
+                }
+                activeEngineType = selectedEngine
+                _engineError.value = null
+                _activeModel.value = appSettings.modelForEngine(selectedEngine).ifBlank { "${selectedEngine.id}-default" }
+                _activeEffort.value = null
+                _activeExecutionMode.value = "auto"
+                _conversationId.value = externalSessionIdFor(selectedEngine)
+                _statusText.value = "Ready"
+                return@runCatching
+            }
+            activeEngineType = EngineType.AGY
             val bootstrapper = EnvironmentBootstrapper(context)
             val currentModel = appSettings.selectedModel.value
             val currentEffort = appSettings.reasoningEffort.value
@@ -618,6 +735,7 @@ class StreamJsonManager private constructor(
                     val convMgr = ConversationManager(context)
                     val history = convMgr.loadConversationMessages(targetConv)
                     if (history.isNotEmpty()) {
+                        seedEmittedUsageFromHistory(history)
                         updateMessages { history }
                         recalculateSessionTokenUsage()
                         logger.logProcess("LOAD_HISTORY", "Preloaded ${history.size} historical messages for conversation $targetConv")
@@ -748,6 +866,7 @@ class StreamJsonManager private constructor(
                         if (exit != 0 && _engineError.value == null) {
                             _engineError.value = "Engine exited unexpectedly with code $exit"
                         }
+                        activeLinkedTodo = null
                         stdinWriter = null
                         process = null
                         setGeneratingState(false, "Disconnected (exit $exit)")
@@ -757,6 +876,7 @@ class StreamJsonManager private constructor(
                 } catch (e: Exception) {
                     logger.logError("PROCESS_WATCHER", "Process exit watcher error: ${e.message}", e)
                     if (shouldHandleProcessEvent(process, proc, generation, sessionGeneration.get())) {
+                        activeLinkedTodo = null
                         stdinWriter = null
                         process = null
                         setGeneratingState(false, "Disconnected (error)")
@@ -866,18 +986,38 @@ class StreamJsonManager private constructor(
     /**
      * Submits a user prompt as a stream turn.
      */
-    suspend fun sendUserPrompt(prompt: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun sendUserPrompt(
+        prompt: String,
+        linkedTodoId: String? = null,
+        linkedTodoTitle: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         sendPromptMutex.withLock {
-            sendUserPromptLocked(prompt)
+            sendUserPromptLocked(prompt, linkedTodoId, linkedTodoTitle)
         }
     }
 
-    private suspend fun sendUserPromptLocked(prompt: String): Result<Unit> {
+    private suspend fun sendUserPromptLocked(
+        prompt: String,
+        linkedTodoId: String? = null,
+        linkedTodoTitle: String? = null
+    ): Result<Unit> {
         if (_isGenerating.value) {
             val busyMsg = "Engine is currently generating a response. Wait for the turn to finish before sending another prompt."
             logger.logProcess("SEND_PROMPT_BUSY", busyMsg)
             addSystemNotice(busyMsg, isError = true)
             return Result.failure(IllegalStateException(busyMsg))
+        }
+
+        val currentEngine = AppSettings.getInstance(context).selectedEngine.value
+        if (currentEngine.isExternalCli) {
+            return sendExternalCliTurnLocked(
+                engine = currentEngine,
+                prompt = prompt,
+                addUserMessage = true,
+                userMessageId = null,
+                linkedTodoId = linkedTodoId,
+                linkedTodoTitle = linkedTodoTitle
+            )
         }
 
         val trimmedPrompt = prompt.trim()
@@ -910,6 +1050,11 @@ class StreamJsonManager private constructor(
                 resetAgentAccumulatorLocked()
             }
             setGeneratingState(true, "Thinking...")
+            activeLinkedTodo = if (!linkedTodoId.isNullOrBlank() && !linkedTodoTitle.isNullOrBlank()) {
+                linkedTodoId to linkedTodoTitle
+            } else {
+                null
+            }
 
             // Format verified NDJSON input event:
             // {"event":"user","message":{"content":"..."}}
@@ -928,6 +1073,7 @@ class StreamJsonManager private constructor(
             turnStartNs.set(System.nanoTime())
             writeStdinLine(jsonString)
         }.onFailure { err ->
+            activeLinkedTodo = null
             turnStartNs.set(0L)
             logger.logError("SEND_PROMPT", "Failed to submit user prompt: ${err.message}", err)
             setGeneratingState(false, "Failed to send prompt")
@@ -962,12 +1108,14 @@ class StreamJsonManager private constructor(
         text: String,
         attachedImagePaths: List<String> = emptyList(),
         attachedAudioPath: String? = null,
-        mode: String = "queue"
+        mode: String = "queue",
+        linkedTodoId: String? = null,
+        linkedTodoTitle: String? = null
     ): Boolean {
         val effectivePrompt = formatQueuedPromptText(text, attachedImagePaths, attachedAudioPath)
         if (!_isGenerating.value) {
             scope.launch(Dispatchers.IO) {
-                sendUserPrompt(effectivePrompt)
+                sendUserPrompt(effectivePrompt, linkedTodoId, linkedTodoTitle)
             }
             return true
         }
@@ -976,13 +1124,18 @@ class StreamJsonManager private constructor(
             scope.launch(Dispatchers.IO) {
                 sendPromptMutex.withLock {
                     val startResult = sessionMutex.withLock {
-                        val preservedConvId = _conversationId.value
-                        stopSessionLocked()
-                        if (!preservedConvId.isNullOrBlank()) {
-                            AppSettings.getInstance(context).setTargetConversation(preservedConvId)
-                            _conversationId.value = preservedConvId
+                        if (AppSettings.getInstance(context).selectedEngine.value.isExternalCli) {
+                            stopSessionLocked()
+                            ensureSessionStartedLocked()
+                        } else {
+                            val preservedConvId = _conversationId.value
+                            stopSessionLocked()
+                            if (!preservedConvId.isNullOrBlank()) {
+                                AppSettings.getInstance(context).setTargetConversation(preservedConvId)
+                                _conversationId.value = preservedConvId
+                            }
+                            ensureSessionStartedLocked()
                         }
-                        ensureSessionStartedLocked()
                     }
                     if (startResult.isFailure) {
                         val err = startResult.exceptionOrNull()
@@ -990,7 +1143,7 @@ class StreamJsonManager private constructor(
                         addSystemNotice("Failed to start session: ${err?.message ?: "unknown error"}", isError = true)
                         return@withLock
                     }
-                    sendUserPromptLocked(effectivePrompt)
+                    sendUserPromptLocked(effectivePrompt, linkedTodoId, linkedTodoTitle)
                 }
             }
             return true
@@ -1004,7 +1157,9 @@ class StreamJsonManager private constructor(
                     id = UUID.randomUUID().toString(),
                     text = text,
                     attachedImagePaths = attachedImagePaths,
-                    attachedAudioPath = attachedAudioPath
+                    attachedAudioPath = attachedAudioPath,
+                    linkedTodoId = linkedTodoId,
+                    linkedTodoTitle = linkedTodoTitle
                 )
                 _queuedPrompts.value = _queuedPrompts.value + item
                 true
@@ -1028,8 +1183,9 @@ class StreamJsonManager private constructor(
      * Runs a one-shot `--print` prompt against a specific [modelSlug] without mutating [AppSettings.selectedModel].
      */
     suspend fun runOneShotModelPrompt(modelSlug: String, prompt: String): Result<String> = withContext(Dispatchers.IO) {
-        sessionMutex.withLock {
-            runCatching {
+        runCatching {
+            val appSettings = AppSettings.getInstance(context)
+            val (engineType, workingDir, convId) = sessionMutex.withLock {
                 if (_isGenerating.value) {
                     val busyMsg = "Engine is currently generating a response. Wait for the turn to finish before running a one-shot model prompt."
                     logger.logProcess("ONESHOT_MODEL_BUSY", busyMsg)
@@ -1038,35 +1194,64 @@ class StreamJsonManager private constructor(
                 }
 
                 addMessage(ChatMessage.User(content = prompt))
-                val currentWorkspace = AppSettings.getInstance(context).activeWorkspace.value
-                val workingDir = File(currentWorkspace).let {
+                val currentWorkspace = appSettings.activeWorkspace.value
+                val dir = File(currentWorkspace).let {
                     if (it.exists() && it.isDirectory) it else bootstrapper.homeDir
                 }
-                val pm = com.androidworkspace.runtime.AgyProcessManager(GlibcSymlinkManager(context), bootstrapper)
-                val result = pm.runPrintPrompt(
-                    prompt = prompt,
-                    model = modelSlug,
-                    conversationId = _conversationId.value,
-                    workingDir = workingDir
-                )
-                val output = result.stdout.trim().ifBlank { result.stderr.trim() }
-                if (result.exitCode == 0 && output.isNotBlank()) {
-                    addMessage(
-                        ChatMessage.Agent(
-                            content = output,
-                            isStreaming = false,
-                            modelTier = modelSlug
-                        )
-                    )
-                    output
-                } else {
-                    val errText = output.ifBlank { "One-shot prompt exited with code ${result.exitCode}" }
-                    addSystemNotice("⚠️ $errText", isError = true)
-                    throw IllegalStateException(errText)
-                }
-            }.onFailure { err ->
-                logger.logError("ONESHOT_MODEL_PROMPT", "Failed one-shot prompt for $modelSlug: ${err.message}", err)
+                Triple(appSettings.selectedEngine.value, dir, _conversationId.value)
             }
+
+            if (engineType.isExternalCli) {
+                val output = when (engineType) {
+                    EngineType.OPENCODE -> openCodeAdapter.runOneShot(
+                        prompt = prompt,
+                        model = modelSlug,
+                        workingDir = workingDir.absolutePath
+                    ).getOrElse { err ->
+                        val errText = err.message?.takeIf { it.isNotBlank() } ?: "OpenCode one-shot prompt failed"
+                        addSystemNotice("⚠️ $errText", isError = true)
+                        throw IllegalStateException(errText, err)
+                    }
+                    EngineType.CODEX -> codexAdapter.runOneShot(
+                        prompt = prompt,
+                        model = modelSlug,
+                        workingDir = workingDir.absolutePath
+                    )
+                    EngineType.AGY -> ""
+                }
+                addMessage(
+                    ChatMessage.Agent(
+                        content = output,
+                        isStreaming = false,
+                        modelTier = modelSlug
+                    )
+                )
+                return@runCatching output
+            }
+            val pm = com.androidworkspace.runtime.AgyProcessManager(GlibcSymlinkManager(context), bootstrapper)
+            val result = pm.runPrintPrompt(
+                prompt = prompt,
+                model = modelSlug,
+                conversationId = convId,
+                workingDir = workingDir
+            )
+            val output = result.stdout.trim().ifBlank { result.stderr.trim() }
+            if (result.exitCode == 0 && output.isNotBlank()) {
+                addMessage(
+                    ChatMessage.Agent(
+                        content = output,
+                        isStreaming = false,
+                        modelTier = modelSlug
+                    )
+                )
+                output
+            } else {
+                val errText = output.ifBlank { "One-shot prompt exited with code ${result.exitCode}" }
+                addSystemNotice("⚠️ $errText", isError = true)
+                throw IllegalStateException(errText)
+            }
+        }.onFailure { err ->
+            logger.logError("ONESHOT_MODEL_PROMPT", "Failed one-shot prompt for $modelSlug: ${err.message}", err)
         }
     }
 
@@ -1075,6 +1260,9 @@ class StreamJsonManager private constructor(
      * stream-json process while a turn is active, or falls back to [sendUserPrompt] otherwise.
      */
     suspend fun sendInteractiveResponse(response: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (AppSettings.getInstance(context).selectedEngine.value.isExternalCli) {
+            return@withContext sendUserPrompt(response)
+        }
         if (_isGenerating.value && process != null && isProcessAlive(process) && stdinWriter != null) {
             runCatching {
                 val payload = JSONObject().apply {
@@ -1125,6 +1313,19 @@ class StreamJsonManager private constructor(
                 }
 
                 pendingAudioFiles[userMsgId] = audioFile
+                val currentEngine = AppSettings.getInstance(context).selectedEngine.value
+                if (currentEngine.isExternalCli) {
+                    logger.logProcess("SEND_VOICE_NOTE", "Submitted ${currentEngine.displayName} voice text prompt with preserved local recording: ${audioFile.name} (${audioFile.length()} bytes)")
+                    sendExternalCliTurnLocked(
+                        engine = currentEngine,
+                        prompt = prompt,
+                        addUserMessage = false,
+                        userMessageId = userMsgId,
+                        linkedTodoId = null,
+                        linkedTodoTitle = null
+                    ).getOrThrow()
+                    return@runCatching
+                }
                 ensureSessionStarted().getOrThrow()
 
                 synchronized(agentAccumulatorLock) {
@@ -1287,6 +1488,7 @@ class StreamJsonManager private constructor(
                         }
                     }
 
+                    val hasError = status == "ERROR" || errorMsg.isNotBlank()
                     if (finalResponse.isNotBlank()) {
                         val turnMessages = scopeMessagesToCurrentTurn(_messages.value)
                         val lastAgent = turnMessages.lastOrNull { it is ChatMessage.Agent } as? ChatMessage.Agent
@@ -1330,7 +1532,8 @@ class StreamJsonManager private constructor(
                                 isThinking = false
                             )
                         }
-                    } else if (status == "ERROR" || errorMsg.isNotBlank()) {
+                    }
+                    if (hasError) {
                         val displayErr = if (errorMsg.isNotBlank()) errorMsg else "Engine returned error status: $status"
                         logger.logUiState("SHOW_ERROR_NOTICE", "Emitting system error notice: $displayErr")
                         val hasUserMessage = _messages.value.any { it is ChatMessage.User }
@@ -1382,7 +1585,7 @@ class StreamJsonManager private constructor(
 
                     recalculateSessionTokenUsage()
                     emitCompletedTurnUsageIfNew()
-                    setGeneratingState(false, if (status == "SUCCESS") "Ready" else "Error: $status")
+                    val completionStatusText = if (status == "SUCCESS") "Ready" else "Error: $status"
                     _liveVoiceEvents.tryEmit(
                         LiveVoiceStreamEvent.TurnCompleted(
                             turnId = currentVoiceTurnId.get(),
@@ -1391,8 +1594,14 @@ class StreamJsonManager private constructor(
                         )
                     )
 
-                    // Apply any deferred model/effort/mode/sandbox/alpine/workspace changes that were queued during generation,
-                    // then drain the next queued prompt if any.
+                    val completedTodo = activeLinkedTodo
+                    activeLinkedTodo = null
+                    if (status == "SUCCESS" && errorMsg.isBlank() && completedTodo != null) {
+                        _completedTodoTurnEvents.tryEmit(completedTodo)
+                    }
+
+                    // Apply any deferred model/effort/mode/sandbox/alpine/workspace/engine changes inside sessionMutex
+                    // BEFORE clearing _isGenerating, then drain the next queued prompt if any.
                     val appSettings = AppSettings.getInstance(context)
                     val currentActiveModel = _activeModel.value
                     val currentActiveEffort = _activeEffort.value
@@ -1403,53 +1612,64 @@ class StreamJsonManager private constructor(
                     val needsModeRestart = currentActiveMode != null && appSettings.executionMode.value != currentActiveMode
                     val needsSandboxRestart = activeSandbox != null && appSettings.sandboxMode.value != activeSandbox
                     val needsAlpineRestart = activeAlpine != null && appSettings.useAlpineEnvironment.value != activeAlpine
-                    val needsWorkspaceRestart = deferredWorkspaceSwitchPending ||
-                        (activeWorkspace != null && appSettings.activeWorkspace.value != activeWorkspace)
-                    val shouldRestart = deferredRestartPending || needsModelRestart || needsEffortRestart || needsModeRestart || needsSandboxRestart || needsAlpineRestart || needsWorkspaceRestart
+                    val needsWorkspaceRestart = activeWorkspace != null && appSettings.activeWorkspace.value != activeWorkspace
+                    val needsEngineSwitch = appSettings.selectedEngine.value != activeEngineType
+                    val shouldRestart = deferredRestartPending || needsEngineSwitch || needsModelRestart || needsEffortRestart || needsModeRestart || needsSandboxRestart || needsAlpineRestart || needsWorkspaceRestart
                     val hasQueued = _queuedPrompts.value.isNotEmpty()
-
-                    if (shouldRestart || hasQueued) {
-                        scope.launch(Dispatchers.IO) {
-                            if (shouldRestart) {
-                                sessionMutex.withLock {
-                                    val wasWorkspaceSwitch = deferredWorkspaceSwitchPending ||
-                                        (activeWorkspace != null && appSettings.activeWorkspace.value != activeWorkspace)
-                                    deferredRestartPending = false
-                                    deferredWorkspaceSwitchPending = false
-                                    logger.logProcess("APPLY_DEFERRED_RESTART", "Applying deferred session restart on turn completion (workspaceSwitch=$wasWorkspaceSwitch)")
-                                    stopSessionLocked()
-                                    if (wasWorkspaceSwitch) {
-                                        clearTranscriptStateLocked()
-                                        appSettings.setTargetConversation(null)
-                                    }
-                                    if (!wasWorkspaceSwitch || authManager.hasSavedCredentials(bootstrapper.homeDir)) {
-                                        ensureSessionStartedLocked()
-                                    }
-                                }
-                            }
-                            val nextQueued = synchronized(queuedPromptsLock) {
-                                val current = _queuedPrompts.value
-                                if (current.isNotEmpty()) {
-                                    val first = current.first()
-                                    _queuedPrompts.value = current.drop(1)
-                                    first
-                                } else {
-                                    null
-                                }
-                            }
-                            if (nextQueued != null) {
-                                val effectivePrompt = formatQueuedPromptText(
-                                    nextQueued.text,
-                                    nextQueued.attachedImagePaths,
-                                    nextQueued.attachedAudioPath
-                                )
-                                sendUserPrompt(effectivePrompt)
-                            }
-                        }
-                    }
 
                     synchronized(agentAccumulatorLock) {
                         resetAgentAccumulatorLocked()
+                    }
+
+                    if (shouldRestart) {
+                        val resultGeneration = sessionGeneration.get()
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                sessionMutex.withLock {
+                                    if (sessionGeneration.get() != resultGeneration) return@withLock
+                                    val wasWorkspaceSwitch = activeWorkspace != null && appSettings.activeWorkspace.value != activeWorkspace
+                                    val wasEngineSwitch = appSettings.selectedEngine.value != activeEngineType
+                                    deferredRestartPending = false
+                                    deferredWorkspaceSwitchPending = false
+                                    deferredEngineSwitchPending = false
+                                    logger.logProcess("APPLY_DEFERRED_RESTART", "Applying deferred session restart on turn completion (workspaceSwitch=$wasWorkspaceSwitch, engineSwitch=$wasEngineSwitch)")
+                                    stopSessionLocked()
+                                    val newEngine = appSettings.selectedEngine.value
+                                    activeEngineType = newEngine
+                                    clearExternalSessionIdsLocked(keepEngine = newEngine)
+                                    if (wasWorkspaceSwitch) {
+                                        clearTranscriptStateLocked()
+                                        if (newEngine.isExternalCli) {
+                                            clearExternalSessionIdsLocked()
+                                        } else {
+                                            appSettings.setTargetConversation(null)
+                                        }
+                                    }
+                                    if (newEngine.isExternalCli) {
+                                        _conversationId.value = externalSessionIdFor(newEngine)
+                                        _activeModel.value = appSettings.modelForEngine(newEngine).ifBlank { "${newEngine.id}-default" }
+                                    } else if (!wasWorkspaceSwitch || authManager.hasSavedCredentials(bootstrapper.homeDir)) {
+                                        ensureSessionStartedLocked()
+                                    }
+                                    if (wasEngineSwitch) {
+                                        _engineSwitchState.value = EngineSwitchState()
+                                    }
+                                    setGeneratingState(false, completionStatusText)
+                                }
+                            } finally {
+                                if (_isGenerating.value && sessionGeneration.get() == resultGeneration) {
+                                    setGeneratingState(false, completionStatusText)
+                                }
+                            }
+                            drainNextQueuedPrompt()
+                        }
+                    } else {
+                        setGeneratingState(false, completionStatusText)
+                        if (hasQueued) {
+                            scope.launch(Dispatchers.IO) {
+                                drainNextQueuedPrompt()
+                            }
+                        }
                     }
                 }
 
@@ -1759,8 +1979,14 @@ class StreamJsonManager private constructor(
             } else {
                 list.indices.findLast { i ->
                     i >= searchStart && list[i] is ChatMessage.Tool &&
-                            ((list[i] as ChatMessage.Tool).toolCall.isExecuting ||
-                             (list[i] as ChatMessage.Tool).toolCall.toolName == toolName)
+                            (list[i] as ChatMessage.Tool).toolCall.isExecuting &&
+                            (list[i] as ChatMessage.Tool).toolCall.toolName == toolName
+                } ?: list.indices.findLast { i ->
+                    i >= searchStart && list[i] is ChatMessage.Tool &&
+                            (list[i] as ChatMessage.Tool).toolCall.isExecuting
+                } ?: list.indices.findLast { i ->
+                    i >= searchStart && list[i] is ChatMessage.Tool &&
+                            (list[i] as ChatMessage.Tool).toolCall.toolName == toolName
                 } ?: -1
             }
 
@@ -1878,7 +2104,7 @@ class StreamJsonManager private constructor(
                             val brief = json.optString("brief")
                             val model = json.optString("model")
                             val ws = json.optString("workspace", "inherit")
-                            val n = json.optInt("n", 1)
+                            val n = json.optInt("n", 1).coerceIn(1, 32)
                             val tasks = json.optJSONArray("tasks")
 
                             if (baseName.isNotBlank()) {
@@ -2088,7 +2314,7 @@ class StreamJsonManager private constructor(
                                 seq = nextSeq,
                                 sender = "coordinator",
                                 text = messageText,
-                                targetMention = recipient.ifEmpty { null }
+                                targetMention = recipient.removePrefix("@").ifEmpty { null }
                             )
                             var updatedWorkers = current.workers
                             if (recipient.isNotBlank()) {
@@ -2199,9 +2425,10 @@ class StreamJsonManager private constructor(
     }
 
     private fun ensureSwarmWatcherStarted() {
-        if (swarmWatcherJob?.isActive == true) return
-        val watcherGeneration = synchronized(swarmSessionLock) { swarmSessionGeneration }
-        swarmWatcherJob = scope.launch(Dispatchers.IO) {
+        synchronized(swarmSessionLock) {
+            if (swarmWatcherJob?.isActive == true) return
+            val watcherGeneration = swarmSessionGeneration
+            swarmWatcherJob = scope.launch(Dispatchers.IO) {
             val bootstrapper = EnvironmentBootstrapper(context)
             val transcriptCache = mutableMapOf<String, SubagentTranscriptReader.CachedTranscript>()
             while (isActive) {
@@ -2377,6 +2604,7 @@ class StreamJsonManager private constructor(
                 }
                 if (shouldStopPolling) break
             }
+        }
         }
     }
 
@@ -2579,6 +2807,7 @@ class StreamJsonManager private constructor(
             stopSessionLocked()
             cleanupPendingAudio(deletePreserved = true)
             clearMessages()
+            clearExternalSessionIdsLocked()
             _conversationId.value = null
             _engineError.value = null
             _authEvent.value = null
@@ -2599,6 +2828,26 @@ class StreamJsonManager private constructor(
      */
     suspend fun switchConversation(conversationId: String?) = withContext(Dispatchers.IO) {
         sessionMutex.withLock {
+            val appSettings = AppSettings.getInstance(context)
+            val currentEngine = appSettings.selectedEngine.value
+            if (currentEngine.isExternalCli) {
+                activeLinkedTodo = null
+                clearQueuedPrompts()
+                stopSessionLocked()
+                cleanupPendingAudio(deletePreserved = true)
+                clearMessages()
+                val trimmedId = conversationId?.trim()?.takeIf { it.isNotBlank() }
+                when (currentEngine) {
+                    EngineType.OPENCODE -> activeOpenCodeSessionId = trimmedId?.takeIf { it.startsWith("ses_") }
+                    EngineType.CODEX -> activeCodexThreadId = trimmedId?.takeIf { knownCodexThreadIds.contains(it) }
+                    EngineType.AGY -> Unit
+                }
+                _conversationId.value = externalSessionIdFor(currentEngine)
+                _sessionTokenUsage.value = TokenUsage()
+                _latestTurnTokenUsage.value = TokenUsage()
+                return@withContext
+            }
+            activeLinkedTodo = null
             clearQueuedPrompts()
             stopSessionLocked()
             cleanupPendingAudio(deletePreserved = true)
@@ -2609,16 +2858,20 @@ class StreamJsonManager private constructor(
                 count++
             }
             clearMessages()
-            _conversationId.value = conversationId
-            val appSettings = AppSettings.getInstance(context)
-            appSettings.setTargetConversation(conversationId)
+            activeOpenCodeSessionId = null
+            val agyConversationId = conversationId?.trim()?.takeIf {
+                it.isNotBlank() && !it.startsWith("ses_")
+            }
+            _conversationId.value = agyConversationId
+            appSettings.setTargetConversation(agyConversationId)
 
-            if (!conversationId.isNullOrBlank()) {
+            if (!agyConversationId.isNullOrBlank()) {
                 val convMgr = ConversationManager(context)
-                val history = convMgr.loadConversationMessages(conversationId)
+                val history = convMgr.loadConversationMessages(agyConversationId)
+                seedEmittedUsageFromHistory(history)
                 updateMessages { history }
                 recalculateSessionTokenUsage()
-                preloadSwarmSnapshotFromDisk(conversationId, allowActiveFromDisk = false)
+                preloadSwarmSnapshotFromDisk(agyConversationId, allowActiveFromDisk = false)
             } else {
                 _sessionTokenUsage.value = TokenUsage()
                 _latestTurnTokenUsage.value = TokenUsage()
@@ -2626,6 +2879,72 @@ class StreamJsonManager private constructor(
 
             ensureSessionStartedLocked()
         }
+    }
+
+    /**
+     * Refreshes the in-memory message list from disk without restarting the active session.
+     * Used during live voice conversations so the chat timeline updates in real time.
+     * Returns true if disk state was synced (or already matched memory), false if skipped.
+     */
+    suspend fun syncMessagesFromDiskIfIdle(conversationId: String): Boolean = withContext(Dispatchers.IO) {
+        if (conversationId.isBlank() || _isGenerating.value) return@withContext false
+        val convMgr = ConversationManager(context)
+        val history = convMgr.loadConversationMessages(conversationId)
+        if (history.isEmpty()) return@withContext false
+
+        var updated = false
+        var syncedOrMatched = false
+        updateMessages { current ->
+            if (_isGenerating.value) return@updateMessages current
+            val persistentCurrentCount = current.count {
+                it !is ChatMessage.SystemNotice && it !is ChatMessage.Btw
+            }
+            if (history.size < persistentCurrentCount && _conversationId.value == conversationId) {
+                return@updateMessages current
+            }
+            val currentPersistent = current.filter {
+                it !is ChatMessage.SystemNotice && it !is ChatMessage.Btw
+            }
+            if (messagesContentEquals(currentPersistent, history)) {
+                syncedOrMatched = true
+                return@updateMessages current
+            }
+            val transient = current.filter {
+                it is ChatMessage.SystemNotice || it is ChatMessage.Btw
+            }
+            updated = true
+            syncedOrMatched = true
+            if (transient.isEmpty()) history else history + transient
+        }
+
+        if (_conversationId.value.isNullOrBlank()) {
+            _conversationId.value = conversationId
+            AppSettings.getInstance(context).setTargetConversation(conversationId)
+        }
+        if (updated) {
+            recalculateSessionTokenUsage()
+        }
+        syncedOrMatched
+    }
+
+    private fun messagesContentEquals(a: List<ChatMessage>, b: List<ChatMessage>): Boolean {
+        if (a.size != b.size) return false
+        for (i in a.indices) {
+            val ma = a[i]
+            val mb = b[i]
+            if (ma.id != mb.id || ma::class != mb::class) return false
+            when {
+                ma is ChatMessage.User && mb is ChatMessage.User ->
+                    if (ma.content != mb.content) return false
+                ma is ChatMessage.Agent && mb is ChatMessage.Agent ->
+                    if (ma.content != mb.content || ma.thinking != mb.thinking || ma.isStreaming != mb.isStreaming) return false
+                ma is ChatMessage.Tool && mb is ChatMessage.Tool ->
+                    if (ma.toolCall != mb.toolCall) return false
+                ma is ChatMessage.SystemNotice && mb is ChatMessage.SystemNotice ->
+                    if (ma.message != mb.message || ma.isError != mb.isError) return false
+            }
+        }
+        return true
     }
 
     private fun finalizeStreamingMessages() {
@@ -2694,9 +3013,16 @@ class StreamJsonManager private constructor(
         turnStartNs.set(0L)
         flushPendingAgentDeltaSync()
         sessionGeneration.incrementAndGet()
-        if (process != null) {
+        if (process != null || openCodeTurnJob != null) {
             logger.logProcess("STOP_SESSION", "Destroying active process")
         }
+        openCodeTurnJob?.cancel()
+        openCodeTurnJob = null
+        openCodeAdapter.stop()
+        codexAdapter.stop()
+        openCodeCallIdSteps.clear()
+        deferredEngineSwitchPending = false
+        _engineSwitchState.value = EngineSwitchState()
         stdoutReaderJob?.cancel()
         stderrReaderJob?.cancel()
         stdoutReaderJob = null
@@ -2732,13 +3058,16 @@ class StreamJsonManager private constructor(
         activeWorkspace = null
         activeAlpine = null
         activeHasCredentials = null
+        activeLinkedTodo = null
         deferredRestartPending = false
         deferredWorkspaceSwitchPending = false
+        deferredEngineSwitchPending = false
         setGeneratingState(false, "Stopped")
     }
 
     private fun clearTranscriptStateLocked() {
         clearMessages()
+        synchronized(usageEmitLock) { emittedUsageTotalsByMessageId.clear() }
         _liveSteps.value = emptyList()
         _artifacts.value = emptyList()
         cleanupPendingAudio(deletePreserved = true)
@@ -2753,15 +3082,512 @@ class StreamJsonManager private constructor(
      */
     suspend fun resetConversationSession() = withContext(Dispatchers.IO) {
         sessionMutex.withLock {
+            activeLinkedTodo = null
             clearQueuedPrompts()
+            val appSettings = AppSettings.getInstance(context)
+            if (appSettings.selectedEngine.value.isExternalCli) {
+                stopSessionLocked()
+                clearTranscriptStateLocked()
+                clearExternalSessionIdsLocked()
+                _conversationId.value = null
+                return@withContext
+            }
             val wasAlive = process != null && isProcessAlive(process)
             stopSessionLocked()
             clearTranscriptStateLocked()
-            val appSettings = AppSettings.getInstance(context)
             appSettings.setTargetConversation(null)
             if (wasAlive && authManager.hasSavedCredentials(bootstrapper.homeDir)) {
                 ensureSessionStartedLocked()
             }
+        }
+    }
+
+    private fun drainNextQueuedPrompt() {
+        val nextQueued = synchronized(queuedPromptsLock) {
+            val current = _queuedPrompts.value
+            if (current.isNotEmpty()) {
+                val first = current.first()
+                _queuedPrompts.value = current.drop(1)
+                first
+            } else {
+                null
+            }
+        }
+        if (nextQueued != null) {
+            val effectivePrompt = formatQueuedPromptText(
+                nextQueued.text,
+                nextQueued.attachedImagePaths,
+                nextQueued.attachedAudioPath
+            )
+            scope.launch(Dispatchers.IO) {
+                sendUserPrompt(
+                    effectivePrompt,
+                    nextQueued.linkedTodoId,
+                    nextQueued.linkedTodoTitle
+                )
+            }
+        }
+    }
+
+    private suspend fun sendExternalCliTurnLocked(
+        engine: EngineType,
+        prompt: String,
+        addUserMessage: Boolean,
+        userMessageId: String?,
+        linkedTodoId: String?,
+        linkedTodoTitle: String?
+    ): Result<Unit> {
+        val turnSetup = sessionMutex.withLock {
+            if (_isGenerating.value) {
+                val busyMsg = "Engine is currently generating a response. Wait for the turn to finish before sending another prompt."
+                logger.logProcess("SEND_PROMPT_BUSY", busyMsg)
+                addSystemNotice(busyMsg, isError = true)
+                return Result.failure(IllegalStateException(busyMsg))
+            }
+            if (!isExternalCliInstalled(engine)) {
+                val msg = "${engine.displayName} is not installed. Tap the Aw logo in Chat to install ${engine.displayName}."
+                if (addUserMessage) {
+                    addMessage(ChatMessage.User(id = userMessageId ?: UUID.randomUUID().toString(), content = prompt))
+                }
+                addSystemNotice(msg, isError = true)
+                setGeneratingState(false, "${engine.displayName} not installed")
+                return Result.failure(IllegalStateException(msg))
+            }
+
+            if (addUserMessage) {
+                addMessage(ChatMessage.User(id = userMessageId ?: UUID.randomUUID().toString(), content = prompt))
+            }
+
+            synchronized(agentAccumulatorLock) {
+                flushPendingAgentDeltaLocked()
+                resetAgentAccumulatorLocked()
+            }
+            openCodeCallIdSteps.clear()
+
+            val appSettings = AppSettings.getInstance(context)
+            val model = appSettings.modelForEngine(engine)
+            val workspacePath = appSettings.activeWorkspace.value
+            val isExternalStorageWorkspace = workspacePath.startsWith("/storage/") ||
+                workspacePath.startsWith("/sdcard") ||
+                workspacePath.startsWith("/mnt/sdcard")
+            if (isExternalStorageWorkspace && !SafUriUtils.hasAllFilesAccess(context)) {
+                val msg = "All Files Access is required for ${engine.displayName} to read/write files in $workspacePath. Grant permission in Workspaces or Android Settings."
+                addSystemNotice(msg, isError = true)
+                setGeneratingState(false, "Storage permission required")
+                return Result.failure(IllegalStateException(msg))
+            }
+            val workingDir = File(workspacePath).let { dir ->
+                if (!dir.exists()) runCatching { dir.mkdirs() }
+                if (dir.exists() && dir.isDirectory) dir else bootstrapper.homeDir
+            }
+
+            activeEngineType = engine
+            _engineError.value = null
+            _activeModel.value = model.ifBlank { "${engine.id}-default" }
+            _activeEffort.value = null
+            _activeExecutionMode.value = "auto"
+            activeWorkspace = workspacePath
+            val sessionIdAtStart = externalSessionIdFor(engine)
+            _conversationId.value = sessionIdAtStart
+
+            setGeneratingState(true, "Thinking...")
+            activeLinkedTodo = if (!linkedTodoId.isNullOrBlank() && !linkedTodoTitle.isNullOrBlank()) {
+                linkedTodoId to linkedTodoTitle
+            } else {
+                null
+            }
+
+            val turnId = currentVoiceTurnId.incrementAndGet()
+            _liveVoiceEvents.tryEmit(LiveVoiceStreamEvent.TurnStarted(turnId))
+            turnStartNs.set(System.nanoTime())
+            val generation = sessionGeneration.get()
+            logger.logProcess("EXT_CLI_TURN", "engine=${engine.id}, promptLen=${prompt.length}, session=$sessionIdAtStart, model=${model.ifBlank { "<default>" }}")
+            Triple(model, workingDir, Triple(turnId, generation, sessionIdAtStart))
+        }
+
+        val (model, workingDir, turnMeta) = turnSetup
+        val (turnId, generation, sessionIdAtStart) = turnMeta
+        val resolvedModelTier = model.ifBlank { null }
+        val appSettings = AppSettings.getInstance(context)
+
+        openCodeTurnJob = scope.launch(Dispatchers.IO) {
+            try {
+                if (sessionGeneration.get() != generation) {
+                    return@launch
+                }
+                var turnUsage: TokenUsage? = null
+                var turnFinalResponse = ""
+                var turnIsError = false
+
+                val onText: (String) -> Unit = { delta ->
+                    if (sessionGeneration.get() == generation) {
+                        handleOpenCodeTextDelta(delta, turnId)
+                    }
+                }
+                val onReasoning: (String) -> Unit = { delta ->
+                    if (sessionGeneration.get() == generation) {
+                        handleOpenCodeReasoningDelta(delta)
+                    }
+                }
+                val onErr: (String) -> Unit = { msg ->
+                    if (sessionGeneration.get() == generation) {
+                        finalizeOpenCodeAgentBubble(modelTier = resolvedModelTier)
+                        _engineError.value = msg
+                        addMessage(ChatMessage.SystemNotice(message = "⚠️ $msg", isError = true))
+                        _liveVoiceEvents.tryEmit(
+                            LiveVoiceStreamEvent.ErrorNotice(turnId = turnId, message = msg)
+                        )
+                    }
+                }
+
+                when (engine) {
+                    EngineType.OPENCODE -> {
+                        val res = openCodeAdapter.executeTurn(
+                            prompt = prompt,
+                            sessionId = sessionIdAtStart,
+                            model = model,
+                            workingDir = workingDir.absolutePath,
+                            onSessionId = { sid ->
+                                if (sessionGeneration.get() == generation &&
+                                    activeEngineType == EngineType.OPENCODE &&
+                                    sid.startsWith("ses_")
+                                ) {
+                                    activeOpenCodeSessionId = sid
+                                    _conversationId.value = sid
+                                }
+                            },
+                            onTextDelta = onText,
+                            onReasoningDelta = onReasoning,
+                            onToolUse = { event ->
+                                if (sessionGeneration.get() == generation) {
+                                    handleOpenCodeToolUse(event, turnId, resolvedModelTier)
+                                }
+                            },
+                            onStepFinish = { _ ->
+                                if (sessionGeneration.get() == generation) {
+                                    finalizeOpenCodeAgentBubble(modelTier = resolvedModelTier)
+                                }
+                            },
+                            onError = onErr
+                        )
+                        turnUsage = res.usage
+                        turnFinalResponse = res.finalResponse
+                        turnIsError = res.isError
+                    }
+                    EngineType.CODEX -> {
+                        val res = codexAdapter.executeTurn(
+                            prompt = prompt,
+                            threadId = sessionIdAtStart,
+                            model = model,
+                            workingDir = workingDir.absolutePath,
+                            onThreadId = { tid ->
+                                if (sessionGeneration.get() == generation && activeEngineType == EngineType.CODEX) {
+                                    knownCodexThreadIds.add(tid)
+                                    activeCodexThreadId = tid
+                                    _conversationId.value = tid
+                                }
+                            },
+                            onTextDelta = onText,
+                            onReasoningDelta = onReasoning,
+                            onToolUse = { event ->
+                                if (sessionGeneration.get() == generation) {
+                                    handleOpenCodeToolUse(
+                                        OpenCodeStreamEvent.ToolUse(
+                                            sessionId = event.threadId,
+                                            callId = event.callId,
+                                            toolName = event.toolName,
+                                            status = event.status,
+                                            inputJson = event.inputJson,
+                                            output = event.output,
+                                            error = event.error,
+                                            exitCode = event.exitCode
+                                        ),
+                                        turnId,
+                                        resolvedModelTier
+                                    )
+                                }
+                            },
+                            onTurnCompleted = { _ ->
+                                if (sessionGeneration.get() == generation) {
+                                    finalizeOpenCodeAgentBubble(modelTier = resolvedModelTier)
+                                }
+                            },
+                            onError = onErr
+                        )
+                        res.threadId?.takeIf { it.isNotBlank() }?.let { tid ->
+                            knownCodexThreadIds.add(tid)
+                            if (sessionGeneration.get() == generation && activeEngineType == EngineType.CODEX) {
+                                activeCodexThreadId = tid
+                            }
+                        }
+                        turnUsage = res.usage
+                        turnFinalResponse = res.finalResponse
+                        turnIsError = res.isError
+                    }
+                    EngineType.AGY -> Unit
+                }
+
+                val startNs = if (sessionGeneration.get() == generation) turnStartNs.getAndSet(0L) else 0L
+                val durationSec = resolveTurnDurationSeconds(0.0, startNs)
+                var completedTodoToEmit: Pair<String, String>? = null
+
+                sessionMutex.withLock {
+                    if (sessionGeneration.get() != generation) {
+                        return@launch
+                    }
+
+                    finalizeOpenCodeAgentBubble(modelTier = resolvedModelTier)
+
+                    val turnMessages = scopeMessagesToCurrentTurn(_messages.value)
+                    val lastAgent = turnMessages.lastOrNull { it is ChatMessage.Agent } as? ChatMessage.Agent
+                    if (lastAgent != null) {
+                        updateOrAppendAgentMessage(
+                            id = lastAgent.id,
+                            content = lastAgent.content,
+                            isStreaming = false,
+                            durationSeconds = durationSec,
+                            usage = turnUsage,
+                            modelTier = resolvedModelTier,
+                            thinking = lastAgent.thinking,
+                            isThinking = false
+                        )
+                    } else if (turnFinalResponse.isNotBlank()) {
+                        updateOrAppendAgentMessage(
+                            id = UUID.randomUUID().toString(),
+                            content = turnFinalResponse,
+                            isStreaming = false,
+                            durationSeconds = durationSec,
+                            usage = turnUsage,
+                            modelTier = resolvedModelTier,
+                            thinking = null,
+                            isThinking = false
+                        )
+                    }
+
+                    openCodeCallIdSteps.clear()
+                    recalculateSessionTokenUsage()
+                    emitCompletedTurnUsageIfNew()
+
+                    val todoCandidate = activeLinkedTodo
+                    activeLinkedTodo = null
+                    if (!turnIsError && todoCandidate != null) {
+                        completedTodoToEmit = todoCandidate
+                    }
+
+                    val needsEngineSwitch = deferredEngineSwitchPending ||
+                        appSettings.selectedEngine.value != activeEngineType
+                    val needsWorkspaceSwitch = deferredWorkspaceSwitchPending ||
+                        (activeWorkspace != null && appSettings.activeWorkspace.value != activeWorkspace)
+                    openCodeTurnJob = null
+                    if (needsEngineSwitch || needsWorkspaceSwitch) {
+                        deferredRestartPending = false
+                        deferredWorkspaceSwitchPending = false
+                        deferredEngineSwitchPending = false
+                        stopSessionLocked()
+                        val newEngine = appSettings.selectedEngine.value
+                        activeEngineType = newEngine
+                        clearExternalSessionIdsLocked(keepEngine = newEngine)
+                        if (needsWorkspaceSwitch) {
+                            clearTranscriptStateLocked()
+                            if (newEngine.isExternalCli) {
+                                clearExternalSessionIdsLocked()
+                            } else {
+                                appSettings.setTargetConversation(null)
+                            }
+                        }
+                        if (newEngine.isExternalCli) {
+                            _conversationId.value = externalSessionIdFor(newEngine)
+                            _activeModel.value = appSettings.modelForEngine(newEngine).ifBlank { "${newEngine.id}-default" }
+                        } else if (!needsWorkspaceSwitch || authManager.hasSavedCredentials(bootstrapper.homeDir)) {
+                            ensureSessionStartedLocked()
+                        }
+                        if (needsEngineSwitch) {
+                            _engineSwitchState.value = EngineSwitchState()
+                        }
+                    }
+
+                    setGeneratingState(false, if (turnIsError) "Error" else "Ready")
+                }
+
+                _liveVoiceEvents.tryEmit(
+                    LiveVoiceStreamEvent.TurnCompleted(
+                        turnId = turnId,
+                        finalResponse = turnFinalResponse,
+                        isError = turnIsError
+                    )
+                )
+                completedTodoToEmit?.let { _completedTodoTurnEvents.tryEmit(it) }
+                drainNextQueuedPrompt()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                sessionMutex.withLock {
+                    if (sessionGeneration.get() == generation) {
+                        openCodeTurnJob = null
+                        finalizeOpenCodeAgentBubble(modelTier = resolvedModelTier)
+                        activeLinkedTodo = null
+                        turnStartNs.set(0L)
+                        val errMsg = e.message?.takeIf { it.isNotBlank() } ?: "${engine.displayName} execution failed"
+                        _engineError.value = errMsg
+                        deferredEngineSwitchPending = false
+                        _engineSwitchState.value = EngineSwitchState()
+                        addMessage(ChatMessage.SystemNotice(message = "⚠️ $errMsg", isError = true))
+                        setGeneratingState(false, "Error")
+                        _liveVoiceEvents.tryEmit(
+                            LiveVoiceStreamEvent.TurnCompleted(
+                                turnId = turnId,
+                                finalResponse = "",
+                                isError = true
+                            )
+                        )
+                    }
+                }
+            } finally {
+                if (sessionGeneration.get() == generation && !deferredEngineSwitchPending && _engineSwitchState.value.isSwitching) {
+                    _engineSwitchState.value = EngineSwitchState()
+                }
+            }
+        }
+
+        return Result.success(Unit)
+    }
+
+    private fun finalizeOpenCodeAgentBubble(
+        modelTier: String? = null,
+        usage: TokenUsage? = null,
+        durationSeconds: Double = 0.0
+    ) {
+        synchronized(agentAccumulatorLock) {
+            pendingDeltaFlushJob?.cancel()
+            pendingDeltaFlushJob = null
+            hasPendingAgentDelta = false
+
+            val msgId = currentAgentMessageId
+            val fullText = currentAgentContent.toString()
+            val fullThinking = currentAgentThinking.toString().trim().ifEmpty { null }
+            if (msgId != null && (fullText.isNotBlank() || fullThinking != null)) {
+                updateOrAppendAgentMessage(
+                    id = msgId,
+                    content = if (fullText.isNotBlank()) fullText else "",
+                    isStreaming = false,
+                    durationSeconds = durationSeconds,
+                    usage = usage,
+                    modelTier = modelTier,
+                    thinking = fullThinking,
+                    isThinking = false
+                )
+            }
+            resetAgentAccumulatorLocked()
+        }
+    }
+
+    private fun handleOpenCodeTextDelta(delta: String, turnId: Long) {
+        if (delta.isEmpty()) return
+        _statusText.value = "Generating response..."
+        synchronized(agentAccumulatorLock) {
+            currentAgentContent.append(delta)
+            _liveVoiceEvents.tryEmit(
+                LiveVoiceStreamEvent.TextDelta(turnId = turnId, delta = delta)
+            )
+            if (currentAgentMessageId == null) {
+                currentAgentMessageId = UUID.randomUUID().toString()
+            }
+            pendingIsThinking = false
+            hasPendingAgentDelta = true
+            if (pendingDeltaFlushJob?.isActive != true) {
+                pendingDeltaFlushJob = scope.launch {
+                    delay(AGENT_DELTA_FLUSH_WINDOW_MS)
+                    flushPendingAgentDelta()
+                }
+            }
+        }
+    }
+
+    private fun handleOpenCodeReasoningDelta(delta: String) {
+        if (delta.isEmpty()) return
+        _statusText.value = "Thinking..."
+        synchronized(agentAccumulatorLock) {
+            currentAgentThinking.append(delta)
+            if (currentAgentMessageId == null) {
+                currentAgentMessageId = UUID.randomUUID().toString()
+            }
+            pendingIsThinking = currentAgentContent.isEmpty()
+            hasPendingAgentDelta = true
+            if (pendingDeltaFlushJob?.isActive != true) {
+                pendingDeltaFlushJob = scope.launch {
+                    delay(AGENT_DELTA_FLUSH_WINDOW_MS)
+                    flushPendingAgentDelta()
+                }
+            }
+        }
+    }
+
+    private fun handleOpenCodeToolUse(event: OpenCodeStreamEvent.ToolUse, turnId: Long, modelTier: String?) {
+        finalizeOpenCodeAgentBubble(modelTier = modelTier)
+        val isExecuting = event.status == "pending" || event.status == "running" || event.status.isBlank()
+        if (isExecuting && event.toolName.isNotBlank()) {
+            _liveVoiceEvents.tryEmit(
+                LiveVoiceStreamEvent.ToolStarted(turnId = turnId, toolName = event.toolName)
+            )
+        }
+        _statusText.value = if (isExecuting) "Running tool: ${event.toolName}" else "Tool completed"
+
+        val isError = !isExecuting && (
+            event.status == "error" ||
+                event.error.isNotBlank() ||
+                (event.exitCode != null && event.exitCode != 0)
+            )
+        val output = event.output.ifBlank { event.error }
+
+        updateMessages { currentList ->
+            val list = currentList.toMutableList()
+            val lastUserIndex = list.indexOfLast { it is ChatMessage.User }
+            val searchStart = if (lastUserIndex >= 0) lastUserIndex else 0
+
+            val mappedStep = if (event.callId.isNotBlank()) openCodeCallIdSteps[event.callId] else null
+            val existingIndex = if (mappedStep != null) {
+                list.indices.find { i ->
+                    i >= searchStart && list[i] is ChatMessage.Tool &&
+                        (list[i] as ChatMessage.Tool).toolCall.stepIndex == mappedStep
+                } ?: -1
+            } else {
+                -1
+            }
+
+            if (existingIndex >= 0) {
+                val existingMsg = list[existingIndex] as ChatMessage.Tool
+                val existingTool = existingMsg.toolCall
+                list[existingIndex] = existingMsg.copy(
+                    toolCall = existingTool.copy(
+                        toolName = event.toolName.ifBlank { existingTool.toolName },
+                        parametersJson = event.inputJson.ifBlank { existingTool.parametersJson },
+                        output = output.ifBlank { existingTool.output },
+                        isExecuting = isExecuting,
+                        durationSeconds = if (event.durationSeconds > 0.0) event.durationSeconds else existingTool.durationSeconds,
+                        isError = isError
+                    )
+                )
+            } else {
+                val maxStep = list.filterIsInstance<ChatMessage.Tool>().maxOfOrNull { it.toolCall.stepIndex } ?: 0
+                val nextStep = mappedStep ?: (maxStep + 1)
+                if (event.callId.isNotBlank()) {
+                    openCodeCallIdSteps[event.callId] = nextStep
+                }
+                list.add(
+                    ChatMessage.Tool(
+                        toolCall = ToolCall(
+                            stepIndex = nextStep,
+                            toolName = event.toolName,
+                            parametersJson = event.inputJson,
+                            output = output,
+                            isExecuting = isExecuting,
+                            durationSeconds = event.durationSeconds,
+                            isError = isError
+                        )
+                    )
+                )
+            }
+            list
         }
     }
 
@@ -2772,18 +3598,53 @@ class StreamJsonManager private constructor(
         return calculated
     }
 
+    private fun seedEmittedUsageFromHistory(history: List<ChatMessage>) {
+        synchronized(usageEmitLock) {
+            emittedUsageTotalsByMessageId.clear()
+            for (msg in history) {
+                if (msg is ChatMessage.Agent) {
+                    val u = msg.usage
+                    if (u != null && u.totalTokens > 0) {
+                        emittedUsageTotalsByMessageId[msg.id] = u
+                    }
+                }
+            }
+        }
+    }
+
     private fun emitCompletedTurnUsageIfNew() {
         val latestAgent = _messages.value.lastOrNull {
             it is ChatMessage.Agent && (it.usage?.totalTokens ?: 0) > 0
         } as? ChatMessage.Agent ?: return
         val usage = latestAgent.usage ?: return
-        val key = "${latestAgent.id}:${usage.totalTokens}"
-        if (key != lastEmittedTurnUsageKey) {
-            lastEmittedTurnUsageKey = key
-            val modelName = _activeModel.value?.takeIf { it.isNotBlank() }
-                ?: AppSettings.getInstance(context).selectedModel.value
-            _turnTokenUsageEvents.tryEmit(usage to modelName)
-        }
+        val delta = synchronized(usageEmitLock) {
+            val prev = emittedUsageTotalsByMessageId[latestAgent.id]
+            val deltaInput = (usage.inputTokens - (prev?.inputTokens ?: 0)).coerceAtLeast(0)
+            val deltaOutput = (usage.outputTokens - (prev?.outputTokens ?: 0)).coerceAtLeast(0)
+            val deltaThinking = (usage.thinkingTokens - (prev?.thinkingTokens ?: 0)).coerceAtLeast(0)
+            val deltaTotal = (usage.totalTokens - (prev?.totalTokens ?: 0)).coerceAtLeast(0)
+            if (deltaTotal <= 0 && deltaInput <= 0 && deltaOutput <= 0 && deltaThinking <= 0) {
+                null
+            } else {
+                emittedUsageTotalsByMessageId[latestAgent.id] = usage
+                TokenUsage(
+                    inputTokens = deltaInput,
+                    outputTokens = deltaOutput,
+                    thinkingTokens = deltaThinking,
+                    totalTokens = deltaTotal
+                )
+            }
+        } ?: return
+        val modelName = _activeModel.value?.takeIf { it.isNotBlank() }
+            ?: AppSettings.getInstance(context).let {
+                val eng = it.selectedEngine.value
+                if (eng.isExternalCli) {
+                    it.modelForEngine(eng).ifBlank { "${eng.id}-default" }
+                } else {
+                    it.selectedModel.value
+                }
+            }
+        _turnTokenUsageEvents.tryEmit(delta to modelName)
     }
 
     private fun isProcessAlive(p: Process?): Boolean {

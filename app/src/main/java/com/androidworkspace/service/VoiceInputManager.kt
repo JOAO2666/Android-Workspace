@@ -21,7 +21,9 @@ import java.util.concurrent.atomic.AtomicLong
  * Transcribes spoken voice input straight into the prompt field, matching the
  * Antigravity CLI /voice dictation behavior with zero LLM transcription overhead.
  */
-class VoiceInputManager(private val context: Context) {
+class VoiceInputManager(context: Context) {
+
+    private val appContext: Context = context.applicationContext ?: context
 
     companion object {
         private const val TAG = "VoiceInputManager"
@@ -102,8 +104,8 @@ class VoiceInputManager(private val context: Context) {
             onServiceUnavailableCallback = onServiceUnavailable
 
             try {
-                val recognizer = if (isSpeechRecognitionAvailable(context)) {
-                    SpeechRecognizer.createSpeechRecognizer(context)
+                val recognizer = if (isSpeechRecognitionAvailable(appContext)) {
+                    SpeechRecognizer.createSpeechRecognizer(appContext)
                 } else {
                     null
                 }
@@ -221,7 +223,7 @@ class VoiceInputManager(private val context: Context) {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
@@ -357,7 +359,7 @@ class VoiceInputManager(private val context: Context) {
             feedbackCallback.invoke(message)
         } else {
             try {
-                Toast.makeText(context.applicationContext ?: context, message, Toast.LENGTH_SHORT).show()
+                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Log.d(TAG, "Toast feedback skipped: ${e.message}")
             }

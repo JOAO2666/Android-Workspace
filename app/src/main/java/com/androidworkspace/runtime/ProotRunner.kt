@@ -2,11 +2,20 @@ package com.androidworkspace.runtime
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.androidworkspace.service.AppSettings
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -16,6 +25,35 @@ import java.util.concurrent.TimeUnit
 object ProotRunner {
 
     private const val TAG = "ProotRunner"
+    private const val MAX_OUTPUT_BYTES = 4 * 1024 * 1024
+
+    private fun readBoundedStream(inputStream: InputStream, maxBytes: Int): String {
+        return runCatching {
+            inputStream.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var totalStored = 0
+                var truncated = false
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n < 0) break
+                    if (n > 0) {
+                        val remaining = maxBytes - totalStored
+                        if (remaining > 0) {
+                            val toWrite = minOf(n, remaining)
+                            out.write(buf, 0, toWrite)
+                            totalStored += toWrite
+                            if (toWrite < n) truncated = true
+                        } else {
+                            truncated = true
+                        }
+                    }
+                }
+                val text = out.toString(Charsets.UTF_8.name())
+                if (truncated) "$text\n... [output truncated at ${maxBytes / (1024 * 1024)} MB]" else text
+            }
+        }.getOrDefault("")
+    }
 
     fun getProotBinary(context: Context): File {
         val nativeLib = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
@@ -71,14 +109,14 @@ object ProotRunner {
         return childPath == normalizedParent || childPath.startsWith(normalizedParent + File.separatorChar)
     }
 
-    private fun redactArgsForLog(args: List<String>): String {
+    internal fun redactArgsForLog(args: List<String>): String {
         val redacted = ArrayList<String>(args.size)
         var redactNext = false
         for (arg in args) {
             if (redactNext) {
                 redacted.add("[REDACTED]")
                 redactNext = false
-            } else if (arg == "-p" || arg == "--prompt") {
+            } else if (arg == "-p" || arg == "--prompt" || arg == "--") {
                 redacted.add(arg)
                 redactNext = true
             } else if (arg.startsWith("-p=")) {
@@ -110,14 +148,24 @@ object ProotRunner {
     ): List<String> {
         val bootstrapper = EnvironmentBootstrapper(context)
         val resolvFile = File(bootstrapper.glibcEtcDir, "resolv.conf")
+        val hostsFile = File(bootstrapper.glibcEtcDir, "hosts")
+        val nsswitchFile = File(bootstrapper.glibcEtcDir, "nsswitch.conf")
+        val certFile = bootstrapper.certFile
         val homeDir = bootstrapper.homeDir
+
+        val canonicalWork: File? = if (workingDir.isNotBlank() && workingDir != "/root") {
+            runCatching { File(workingDir).canonicalFile }.getOrNull()?.takeIf { it.exists() && it.isDirectory }
+        } else {
+            null
+        }
+        val effectiveWorkingDir = canonicalWork?.path ?: "/root"
 
         val args = mutableListOf(
             getProotBinary(context).absolutePath,
             "-0",
             "-L",
             "-r", alpineDir.absolutePath,
-            "-w", workingDir,
+            "-w", effectiveWorkingDir,
             "--link2symlink",
             "--sysvipc",
             "--kill-on-exit",
@@ -207,39 +255,59 @@ object ProotRunner {
             }
         }
 
-        if (workingDir.isNotBlank() && workingDir != "/root") {
-            val workFile = File(workingDir)
-            val canonicalWork = runCatching { workFile.canonicalFile }.getOrNull()
-            if (canonicalWork != null && canonicalWork.exists()) {
-                val workPath = workFile.absolutePath
-                val realWorkPath = canonicalWork.path
-                val explicitSubdirs = listOfNotNull(
-                    homeDir.takeIf { it.exists() },
-                    updatesDir.takeIf { it.exists() },
-                    binDir.takeIf { it.exists() },
-                    glibcRt.takeIf { it.exists() },
-                    glibcSymlinkDir.takeIf { it.exists() }
-                ).flatMap { dir ->
-                    listOfNotNull(dir.absolutePath, runCatching { dir.canonicalPath }.getOrNull())
-                }
-                val alreadyCovered = boundStoragePaths.any { isSubpathOrEqual(workPath, it) || isSubpathOrEqual(realWorkPath, it) } ||
-                    explicitSubdirs.any { isSubpathOrEqual(workPath, it) || isSubpathOrEqual(realWorkPath, it) }
-                if (!alreadyCovered) {
-                    args.add("-b")
-                    args.add(realWorkPath)
-                }
-                ensureGuestMountPoint(alpineDir, canonicalWork)
+        if (canonicalWork != null) {
+            val realWorkPath = canonicalWork.path
+            val explicitSubdirs = listOfNotNull(
+                homeDir.takeIf { it.exists() },
+                updatesDir.takeIf { it.exists() },
+                binDir.takeIf { it.exists() },
+                glibcRt.takeIf { it.exists() },
+                glibcSymlinkDir.takeIf { it.exists() }
+            ).flatMap { dir ->
+                listOfNotNull(dir.absolutePath, runCatching { dir.canonicalPath }.getOrNull())
             }
+            val alreadyCovered = boundStoragePaths.any { isSubpathOrEqual(realWorkPath, it) } ||
+                explicitSubdirs.any { isSubpathOrEqual(realWorkPath, it) }
+            if (!alreadyCovered) {
+                args.add("-b")
+                args.add(realWorkPath)
+            }
+            ensureGuestMountPoint(alpineDir, canonicalWork)
         }
 
         if (resolvFile.exists()) {
             args.add("-b")
             args.add("${resolvFile.absolutePath}:/etc/resolv.conf")
         }
+        if (hostsFile.exists()) {
+            args.add("-b")
+            args.add("${hostsFile.absolutePath}:/etc/hosts")
+        }
+        if (nsswitchFile.exists()) {
+            args.add("-b")
+            args.add("${nsswitchFile.absolutePath}:/etc/nsswitch.conf")
+        }
+        if (certFile.exists()) {
+            args.add("-b")
+            args.add("${certFile.absolutePath}:/etc/ssl/cert.pem")
+            args.add("-b")
+            args.add("${certFile.absolutePath}:/etc/ssl/certs/ca-certificates.crt")
+            args.add("-b")
+            args.add("${certFile.absolutePath}:/etc/pki/tls/certs/ca-bundle.crt")
+        }
 
         if (homeDir.exists()) {
             args.add("-b")
             args.add("${homeDir.absolutePath}:/root/workspace")
+            PortableEcosystemBridge.syncGlobalAgentsMd(
+                homeDir = homeDir,
+                alpineDir = alpineDir,
+                alpineInstruction = EnvironmentBootstrapper.ALPINE_ENVIRONMENT_BODY
+            )
+            for ((hostSkillDir, guestMountPath) in PortableEcosystemBridge.prepareSkillBindMounts(homeDir, alpineDir)) {
+                args.add("-b")
+                args.add("${hostSkillDir.absolutePath}:$guestMountPath")
+            }
         }
 
         val guestTmp = File(alpineDir, "tmp")
@@ -283,13 +351,15 @@ object ProotRunner {
             "PROOT_NO_SECCOMP" to "1",
             "PROOT_L2S_DIR" to l2sDir.absolutePath,
             "AGYA_IN_PROOT" to "1",
+            "GODEBUG" to "netdns=go",
             "HOME" to "/root",
             "TMPDIR" to "/tmp",
-            "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin",
+            "PATH" to "/usr/local/sbin:/usr/local/bin:/root/.local/bin:/root/.npm-global/bin:/root/.cargo/bin:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin",
             "TERM" to "xterm-256color",
             "COLORTERM" to "truecolor",
             "LANG" to "C.UTF-8",
             "SSL_CERT_FILE" to "/etc/ssl/cert.pem",
+            "SSL_CERT_DIR" to "/etc/ssl/certs",
             "NODE_EXTRA_CA_CERTS" to "/etc/ssl/cert.pem"
         )
 
@@ -691,51 +761,87 @@ object ProotRunner {
         }
 
         val proc = pb.start()
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                runCatching {
+                    proc.destroy()
+                    if (proc.isAlive) proc.destroyForcibly()
+                }
+            }
+        }
 
-        // Concurrently drain stdout and stderr to prevent pipe buffer deadlock
-        val stdoutDeferred = async(Dispatchers.IO) {
-            runCatching { proc.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
-        }
-        val stderrDeferred = async(Dispatchers.IO) {
-            runCatching { proc.errorStream.bufferedReader().use { it.readText() } }.getOrDefault("")
-        }
+        var stdoutDeferred: Deferred<String>? = null
+        var stderrDeferred: Deferred<String>? = null
+        try {
+            // Concurrently drain stdout and stderr to prevent pipe buffer deadlock
+            stdoutDeferred = async(Dispatchers.IO) {
+                readBoundedStream(proc.inputStream, MAX_OUTPUT_BYTES)
+            }
+            stderrDeferred = async(Dispatchers.IO) {
+                readBoundedStream(proc.errorStream, MAX_OUTPUT_BYTES)
+            }
 
-        val finished = try {
-            proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-        } catch (t: Throwable) {
-            if (proc.isAlive) proc.destroyForcibly()
-            throw t
-        }
-        if (!finished) {
-            Log.w(TAG, "PRoot process timed out after ${timeoutMs}ms, destroying forcibly")
-            proc.destroyForcibly()
-            proc.waitFor(5000, TimeUnit.MILLISECONDS)
-            stdoutDeferred.cancel()
-            stderrDeferred.cancel()
-            val stdout = try { stdoutDeferred.await() } catch (_: Exception) { "" }
-            val stderr = try { stderrDeferred.await() } catch (_: Exception) { "PRoot process timed out after ${timeoutMs}ms" }
-            return@withContext CommandResult(
+            val finished = try {
+                proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (t: Throwable) {
+                if (proc.isAlive) proc.destroyForcibly()
+                throw t
+            }
+            currentCoroutineContext().ensureActive()
+            if (!finished) {
+                Log.w(TAG, "PRoot process timed out after ${timeoutMs}ms, destroying forcibly")
+                proc.destroyForcibly()
+                proc.waitFor(5000, TimeUnit.MILLISECONDS)
+                stdoutDeferred.cancel()
+                stderrDeferred.cancel()
+                val stdout = try {
+                    withTimeoutOrNull(1500L) { stdoutDeferred.await() } ?: ""
+                } catch (e: CancellationException) {
+                    if (!isActive) throw e
+                    ""
+                } catch (_: Exception) { "" }
+                val stderr = try {
+                    withTimeoutOrNull(1500L) { stderrDeferred.await() } ?: "PRoot process timed out after ${timeoutMs}ms"
+                } catch (e: CancellationException) {
+                    if (!isActive) throw e
+                    "PRoot process timed out after ${timeoutMs}ms"
+                } catch (_: Exception) { "PRoot process timed out after ${timeoutMs}ms" }
+                return@withContext CommandResult(
+                    command = fullArgs,
+                    stdout = stdout,
+                    stderr = if (stderr.isEmpty()) "PRoot process timed out after ${timeoutMs}ms" else stderr,
+                    exitCode = -1,
+                    durationMs = System.currentTimeMillis() - startTime
+                )
+            }
+
+            val stdout = withTimeoutOrNull(2000L) { stdoutDeferred.await() } ?: run {
+                runCatching { proc.inputStream.close() }
+                ""
+            }
+            val stderr = withTimeoutOrNull(2000L) { stderrDeferred.await() } ?: run {
+                runCatching { proc.errorStream.close() }
+                ""
+            }
+            val exitCode = proc.exitValue()
+            val duration = System.currentTimeMillis() - startTime
+
+            Log.i(TAG, "PRoot command finished in ${duration}ms with exit code $exitCode")
+
+            CommandResult(
                 command = fullArgs,
                 stdout = stdout,
-                stderr = if (stderr.isEmpty()) "PRoot process timed out after ${timeoutMs}ms" else stderr,
-                exitCode = -1,
-                durationMs = System.currentTimeMillis() - startTime
+                stderr = stderr,
+                exitCode = exitCode,
+                durationMs = duration
             )
+        } finally {
+            cancelHandle?.dispose()
+            if (proc.isAlive) {
+                runCatching { proc.destroyForcibly() }
+            }
+            stdoutDeferred?.cancel()
+            stderrDeferred?.cancel()
         }
-
-        val stdout = runCatching { stdoutDeferred.await() }.getOrDefault("")
-        val stderr = runCatching { stderrDeferred.await() }.getOrDefault("")
-        val exitCode = proc.exitValue()
-        val duration = System.currentTimeMillis() - startTime
-
-        Log.i(TAG, "PRoot command finished in ${duration}ms with exit code $exitCode")
-
-        CommandResult(
-            command = fullArgs,
-            stdout = stdout,
-            stderr = stderr,
-            exitCode = exitCode,
-            durationMs = duration
-        )
     }
 }

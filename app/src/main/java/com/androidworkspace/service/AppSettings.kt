@@ -12,6 +12,29 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
+ * Active AI coding engine backend.
+ */
+enum class EngineType(
+    val id: String,
+    val displayName: String,
+    val badgeLabel: String
+) {
+    AGY("agy", "Antigravity", "PRO"),
+    OPENCODE("opencode", "OpenCode", "OPENCODE"),
+    CODEX("codex", "Codex", "CODEX");
+
+    val isExternalCli: Boolean
+        get() = this != AGY
+
+    companion object {
+        fun fromId(id: String?): EngineType {
+            val normalized = id?.trim()?.lowercase()
+            return entries.firstOrNull { it.id == normalized } ?: AGY
+        }
+    }
+}
+
+/**
  * Manages user preferences, execution settings, model choice, and workspace location.
  */
 class AppSettings(private val context: Context) {
@@ -103,6 +126,13 @@ class AppSettings(private val context: Context) {
     )
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
+    private val _themePalette = MutableStateFlow(
+        prefs.getString(KEY_THEME_PALETTE, DEFAULT_THEME_PALETTE)
+            ?.takeIf { id -> com.androidworkspace.ui.theme.AppThemePalette.entries.any { it.id == id } }
+            ?: DEFAULT_THEME_PALETTE
+    )
+    val themePalette: StateFlow<String> = _themePalette.asStateFlow()
+
     private val _workspaceTreeViewEnabled = MutableStateFlow(prefs.getBoolean(KEY_WORKSPACE_TREE_VIEW, true))
     val workspaceTreeViewEnabled: StateFlow<Boolean> = _workspaceTreeViewEnabled.asStateFlow()
 
@@ -111,6 +141,21 @@ class AppSettings(private val context: Context) {
 
     private val _codePreviewWordWrap = MutableStateFlow(prefs.getBoolean(KEY_CODE_PREVIEW_WORD_WRAP, true))
     val codePreviewWordWrap: StateFlow<Boolean> = _codePreviewWordWrap.asStateFlow()
+
+    private val _selectedEngine = MutableStateFlow(
+        EngineType.fromId(prefs.getString(KEY_SELECTED_ENGINE, EngineType.AGY.id))
+    )
+    val selectedEngine: StateFlow<EngineType> = _selectedEngine.asStateFlow()
+
+    private val _openCodeModel = MutableStateFlow(
+        prefs.getString(KEY_OPENCODE_MODEL, "")?.trim().orEmpty()
+    )
+    val openCodeModel: StateFlow<String> = _openCodeModel.asStateFlow()
+
+    private val _codexModel = MutableStateFlow(
+        prefs.getString(KEY_CODEX_MODEL, "")?.trim().orEmpty()
+    )
+    val codexModel: StateFlow<String> = _codexModel.asStateFlow()
 
     fun setModel(model: String) {
         val old = _selectedModel.value
@@ -260,6 +305,13 @@ class AppSettings(private val context: Context) {
         ChatLogger.getInstance(context).logSettings("SET_THEME_MODE", normalized)
     }
 
+    fun setThemePalette(paletteId: String) {
+        val normalized = com.androidworkspace.ui.theme.AppThemePalette.fromId(paletteId).id
+        prefs.edit().putString(KEY_THEME_PALETTE, normalized).apply()
+        _themePalette.value = normalized
+        ChatLogger.getInstance(context).logSettings("SET_THEME_PALETTE", normalized)
+    }
+
     fun setWorkspaceTreeViewEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_WORKSPACE_TREE_VIEW, enabled).apply()
         _workspaceTreeViewEnabled.value = enabled
@@ -273,6 +325,35 @@ class AppSettings(private val context: Context) {
     fun setCodePreviewWordWrap(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_CODE_PREVIEW_WORD_WRAP, enabled).apply()
         _codePreviewWordWrap.value = enabled
+    }
+
+    fun setSelectedEngine(engine: EngineType) {
+        val old = _selectedEngine.value
+        prefs.edit().putString(KEY_SELECTED_ENGINE, engine.id).apply()
+        _selectedEngine.value = engine
+        ChatLogger.getInstance(context).logSettings("SET_SELECTED_ENGINE", "${old.id} -> ${engine.id}")
+    }
+
+    fun setOpenCodeModel(model: String) {
+        val trimmed = model.trim()
+        val old = _openCodeModel.value
+        prefs.edit().putString(KEY_OPENCODE_MODEL, trimmed).apply()
+        _openCodeModel.value = trimmed
+        ChatLogger.getInstance(context).logSettings("SET_OPENCODE_MODEL", "$old -> $trimmed")
+    }
+
+    fun setCodexModel(model: String) {
+        val trimmed = model.trim()
+        val old = _codexModel.value
+        prefs.edit().putString(KEY_CODEX_MODEL, trimmed).apply()
+        _codexModel.value = trimmed
+        ChatLogger.getInstance(context).logSettings("SET_CODEX_MODEL", "$old -> $trimmed")
+    }
+
+    fun modelForEngine(engine: EngineType): String = when (engine) {
+        EngineType.AGY -> _selectedModel.value
+        EngineType.OPENCODE -> _openCodeModel.value
+        EngineType.CODEX -> _codexModel.value
     }
 
     companion object {
@@ -299,9 +380,13 @@ class AppSettings(private val context: Context) {
         private const val KEY_VOICE_TTS_RATE = "pref_voice_tts_rate"
         private const val KEY_VOICE_HANDS_FREE_DUPLEX = "pref_voice_hands_free_duplex"
         private const val KEY_THEME_MODE = "pref_theme_mode"
+        private const val KEY_THEME_PALETTE = "pref_theme_palette"
         private const val KEY_WORKSPACE_TREE_VIEW = "pref_workspace_tree_view"
         private const val KEY_WORKSPACE_SHOW_HIDDEN = "pref_workspace_show_hidden"
         private const val KEY_CODE_PREVIEW_WORD_WRAP = "pref_code_preview_word_wrap"
+        private const val KEY_SELECTED_ENGINE = "selected_engine"
+        private const val KEY_OPENCODE_MODEL = "opencode_model"
+        private const val KEY_CODEX_MODEL = "codex_model"
 
         const val DEFAULT_MODEL = "gemini-4-hydrogen-high"
         const val DEFAULT_EFFORT = "high"
@@ -311,6 +396,7 @@ class AppSettings(private val context: Context) {
         const val DEFAULT_TERMINAL_FONT_SIZE = 13
         const val DEFAULT_VOICE_TTS_RATE = 1.05f
         const val DEFAULT_THEME_MODE = "system"
+        const val DEFAULT_THEME_PALETTE = "pale_mist"
 
         @Volatile
         private var INSTANCE: AppSettings? = null

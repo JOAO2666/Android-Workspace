@@ -133,6 +133,10 @@ object SafUriUtils {
                         subPath
                     )
                 }
+                type.equals("emulated", ignoreCase = true) || type.equals("self", ignoreCase = true) -> {
+                    Log.w(TAG, "Rejected virtual external storage volume: $type")
+                    null
+                }
                 else -> {
                     // Secondary SD Card or USB volume: /storage/XXXX-XXXX/subPath
                     val directVolumeRoot = File("/storage/$type")
@@ -158,6 +162,18 @@ object SafUriUtils {
                 }
             }
             return if (resolvedPath != null) {
+                val canonicalResolved = runCatching { File(resolvedPath).canonicalFile.toPath() }.getOrNull()
+                val appDataRootPath = runCatching { context.filesDir?.parentFile?.canonicalFile?.toPath() }.getOrNull()
+                val appExternalRootPath = runCatching {
+                    context.getExternalFilesDir(null)?.parentFile?.canonicalFile?.toPath()
+                }.getOrNull()
+                if (canonicalResolved != null &&
+                    ((appDataRootPath != null && canonicalResolved.startsWith(appDataRootPath)) ||
+                        (appExternalRootPath != null && canonicalResolved.startsWith(appExternalRootPath)))
+                ) {
+                    Log.w(TAG, "Rejected app-private external storage path: $canonicalResolved")
+                    return TreeUriResolution.Unsupported("Cannot use app-private storage as an external workspace.")
+                }
                 TreeUriResolution.Resolved(resolvedPath)
             } else {
                 TreeUriResolution.Unsupported("Could not resolve storage folder path.")

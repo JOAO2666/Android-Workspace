@@ -518,6 +518,20 @@ class DynamicModelRepository private constructor(private val context: Context) {
 
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+    @Volatile
+    private var modelsRefreshError: String? = null
+    @Volatile
+    private var quotaRefreshError: String? = null
+
+    private fun updateModelsError(err: String?) {
+        modelsRefreshError = err
+        _lastError.value = err ?: quotaRefreshError
+    }
+
+    private fun updateQuotaError(err: String?) {
+        quotaRefreshError = err
+        _lastError.value = err ?: modelsRefreshError
+    }
 
     @Volatile
     private var lastModelsRefreshMs = 0L
@@ -608,7 +622,8 @@ class DynamicModelRepository private constructor(private val context: Context) {
 
             val gen = cacheGeneration.get()
             _isRefreshing.value = true
-            _lastError.value = null
+            updateModelsError(null)
+            updateQuotaError(null)
 
             try {
                 val glibcManager = GlibcSymlinkManager(context)
@@ -641,7 +656,7 @@ class DynamicModelRepository private constructor(private val context: Context) {
                     val safeMsg = sanitizeErrorText(e.message ?: "Unknown error refreshing models", maxLen = 140)
                         .ifBlank { "Unknown error refreshing models" }
                     Log.e(TAG, "Failed to refresh: $safeMsg", e)
-                    _lastError.value = safeMsg
+                    updateModelsError(safeMsg)
                     logger.logError("DYNAMIC_MODELS", "Refresh failed: $safeMsg", e)
                 }
             } finally {
@@ -661,7 +676,7 @@ class DynamicModelRepository private constructor(private val context: Context) {
                 } else {
                     Log.w(TAG, "agy models exited ${result.exitCode}")
                 }
-                _lastError.value = "Models refresh failed (exit ${result.exitCode})"
+                updateModelsError("Models refresh failed (exit ${result.exitCode})")
                 return false
             }
 
@@ -712,12 +727,12 @@ class DynamicModelRepository private constructor(private val context: Context) {
                     "agy /usage exited ${result.exitCode}"
                 }
                 Log.w(TAG, errMsg)
-                _lastError.value = errMsg
+                updateQuotaError(errMsg)
                 return false
             }
 
             val quota = parseQuotaOutput(result.stdout) ?: run {
-                _lastError.value = "Failed to parse quota response from agy /usage"
+                updateQuotaError("Failed to parse quota response from agy /usage")
                 return false
             }
 
@@ -728,7 +743,7 @@ class DynamicModelRepository private constructor(private val context: Context) {
                     _quotaInfo.value = quota
                     lastQuotaRefreshMs = System.currentTimeMillis()
                     cacheDirty = true
-                    _lastError.value = null
+                    updateQuotaError(null)
                     true
                 }
             }
@@ -741,7 +756,7 @@ class DynamicModelRepository private constructor(private val context: Context) {
         } catch (e: Exception) {
             val safeErr = sanitizeErrorText(e.message ?: "Unknown error")
             Log.e(TAG, "Failed to refresh quota from CLI: $safeErr", e)
-            _lastError.value = safeErr
+            updateQuotaError(safeErr)
             false
         }
     }
@@ -979,7 +994,8 @@ class DynamicModelRepository private constructor(private val context: Context) {
             _availableModels.value = STATIC_FALLBACK_MODELS
             _unavailableModels.value = emptyList()
             _quotaInfo.value = QuotaInfo()
-            _lastError.value = null
+            updateModelsError(null)
+            updateQuotaError(null)
             lastModelsRefreshMs = 0L
             lastQuotaRefreshMs = 0L
             cacheDirty = false

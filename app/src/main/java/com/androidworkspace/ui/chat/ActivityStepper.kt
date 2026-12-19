@@ -134,7 +134,7 @@ fun ActivityStepper(
 
     val headerTitle = remember(cluster.isExecuting, executingHeadline, actionCountText, durationText, cluster.count) {
         if (cluster.isExecuting) {
-            "⚡ $executingHeadline (${cluster.count} actions)"
+            "$executingHeadline (${cluster.count} actions)"
         } else if (durationText.isNotBlank()) {
             "$actionCountText ($durationText)"
         } else {

@@ -119,7 +119,9 @@ data class QueuedPrompt(
     val text: String,
     val attachedImagePaths: List<String> = emptyList(),
     val attachedAudioPath: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val linkedTodoId: String? = null,
+    val linkedTodoTitle: String? = null
 )
 
 /**

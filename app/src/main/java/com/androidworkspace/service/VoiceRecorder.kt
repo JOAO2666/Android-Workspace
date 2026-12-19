@@ -6,7 +6,9 @@ import android.os.Build
 import android.util.Log
 import java.io.File
 
-class VoiceRecorder(private val context: Context) {
+class VoiceRecorder(context: Context) {
+
+    private val appContext: Context = context.applicationContext ?: context
 
     companion object {
         private const val TAG = "VoiceRecorder"
@@ -32,7 +34,7 @@ class VoiceRecorder(private val context: Context) {
         if (isRecording || recorder != null) return
         try {
             val activePath = outputFile?.absolutePath
-            context.cacheDir.listFiles { file ->
+            appContext.cacheDir.listFiles { file ->
                 file.isFile &&
                     file.name.startsWith("voice_record_") &&
                     file.name.endsWith(".m4a") &&
@@ -58,12 +60,12 @@ class VoiceRecorder(private val context: Context) {
         var targetFile: File? = null
 
         return runCatching {
-            val file = File(context.cacheDir, "voice_record_${System.currentTimeMillis()}.m4a")
+            val file = File(appContext.cacheDir, "voice_record_${System.currentTimeMillis()}.m4a")
             targetFile = file
             outputFile = file
 
             val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
+                MediaRecorder(appContext)
             } else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()

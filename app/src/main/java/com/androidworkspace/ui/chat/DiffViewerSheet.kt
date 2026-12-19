@@ -13,18 +13,20 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -637,8 +640,8 @@ fun DiffViewerDialog(
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
-                    .navigationBarsPadding()
                     .imePadding(),
+                contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
                 containerColor = MaterialTheme.colorScheme.surface,
                 topBar = {
                     TopAppBar(
@@ -935,7 +938,10 @@ private fun DiffFileListContent(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items(files, key = { "${it.filePath}_${it.statusLabel}_${it.lines.size}" }) { file ->
+        itemsIndexed(
+            items = files,
+            key = { index, file -> "${index}_${file.filePath}_${file.statusLabel}_${file.lines.size}" }
+        ) { _, file ->
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1017,10 +1023,10 @@ private fun UnifiedDiffBody(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 32.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .background(bg)
                     .clickable { onSelectLine(filePath, line) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -1062,17 +1068,19 @@ private fun SplitDiffBody(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .defaultMinSize(minHeight = 48.dp)
                         .let { mod ->
                             if (left != null) {
                                 val (bg, _, _) = diffLineColors(left.type)
                                 mod
                                     .background(bg)
                                     .clickable { onSelectLine(filePath, left) }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
                             } else {
-                                mod.padding(horizontal = 6.dp, vertical = 4.dp)
+                                mod.padding(horizontal = 6.dp, vertical = 6.dp)
                             }
-                        }
+                        },
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     if (left != null) {
                         val (_, fg, prefix) = diffLineColors(left.type)
@@ -1081,8 +1089,8 @@ private fun SplitDiffBody(
                             text = "$num $prefix${left.text}",
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             color = fg,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
                         )
                     }
                 }
@@ -1096,17 +1104,19 @@ private fun SplitDiffBody(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .defaultMinSize(minHeight = 48.dp)
                         .let { mod ->
                             if (right != null) {
                                 val (bg, _, _) = diffLineColors(right.type)
                                 mod
                                     .background(bg)
                                     .clickable { onSelectLine(filePath, right) }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
                             } else {
-                                mod.padding(horizontal = 6.dp, vertical = 4.dp)
+                                mod.padding(horizontal = 6.dp, vertical = 6.dp)
                             }
-                        }
+                        },
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     if (right != null) {
                         val (_, fg, prefix) = diffLineColors(right.type)
@@ -1115,8 +1125,8 @@ private fun SplitDiffBody(
                             text = "$num $prefix${right.text}",
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             color = fg,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
                         )
                     }
                 }
@@ -1154,19 +1164,20 @@ private fun buildSplitPairs(lines: List<DiffLineItem>): List<Pair<DiffLineItem?,
 
 @Composable
 private fun diffLineColors(type: DiffLineType): Triple<Color, Color, String> {
+    val isDark = com.androidworkspace.ui.theme.LocalIsDarkTheme.current
     return when (type) {
         DiffLineType.ADDED -> Triple(
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f),
-            MaterialTheme.colorScheme.secondary,
+            com.androidworkspace.ui.theme.semanticSuccessContainerColor(isDark).copy(alpha = if (isDark) 0.4f else 0.65f),
+            com.androidworkspace.ui.theme.semanticSuccessColor(isDark),
             "+ "
         )
         DiffLineType.REMOVED -> Triple(
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.25f else 0.5f),
             MaterialTheme.colorScheme.error,
             "- "
         )
         DiffLineType.HUNK_HEADER -> Triple(
-            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.25f),
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.25f else 0.5f),
             MaterialTheme.colorScheme.tertiary,
             ""
         )

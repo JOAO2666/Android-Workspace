@@ -67,28 +67,35 @@ object SubagentTranscriptReader {
      * Resolves a physical File from a file URI string or relative conversation ID.
      */
     fun resolveTranscriptFile(logUri: String?, homeDir: File): File? {
-        if (!logUri.isNullOrBlank()) {
-            try {
-                val uri = URI(logUri)
-                if (uri.scheme == "file") {
-                    val file = File(uri.path)
-                    if (file.exists()) return file
-                }
-            } catch (_: Exception) {}
+        if (logUri.isNullOrBlank()) return null
+        val brainRoot = runCatching {
+            File(homeDir, ".gemini/antigravity-cli/brain").canonicalFile.toPath()
+        }.getOrNull() ?: return null
 
-            val rawFile = File(logUri.removePrefix("file://"))
-            if (rawFile.exists()) return rawFile
+        fun acceptIfContained(candidate: File?): File? {
+            if (candidate == null || !candidate.exists() || !candidate.isFile) return null
+            val canonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+            return if (canonical.toPath().startsWith(brainRoot)) canonical else null
+        }
 
-            // Also check relative to homeDir
-            val relativeFile = File(homeDir, logUri.removePrefix("file://"))
-            if (relativeFile.exists()) return relativeFile
-
-            // Also check standard Antigravity conversation brain path
-            val convId = logUri.substringAfterLast("/").substringBefore(".jsonl")
-            if (isValidConversationId(convId)) {
-                val brainFile = File(homeDir, ".gemini/antigravity-cli/brain/$convId/.system_generated/logs/transcript.jsonl")
-                if (brainFile.exists()) return brainFile
+        try {
+            val uri = URI(logUri)
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                acceptIfContained(File(uri.path))?.let { return it }
             }
+        } catch (_: Exception) {}
+
+        val stripped = logUri.removePrefix("file://")
+        acceptIfContained(File(stripped))?.let { return it }
+
+        // Also check relative to homeDir
+        acceptIfContained(File(homeDir, stripped))?.let { return it }
+
+        // Also check standard Antigravity conversation brain path
+        val convId = logUri.substringAfterLast("/").substringBefore(".jsonl")
+        if (isValidConversationId(convId)) {
+            val brainFile = File(homeDir, ".gemini/antigravity-cli/brain/$convId/.system_generated/logs/transcript.jsonl")
+            acceptIfContained(brainFile)?.let { return it }
         }
         return null
     }

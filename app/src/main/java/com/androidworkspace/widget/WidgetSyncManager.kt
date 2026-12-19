@@ -96,7 +96,9 @@ object WidgetSyncManager {
                     val shouldUpdateWidgets = storeMutex.withLock {
                         val current = WidgetStateStore.readSnapshot(appContext)
                         // Guard against cold-start race where DynamicModelRepository.init hasn't finished loadFromCache()
-                        val preservePersistedQuota = slice.quotaRefreshedMs == 0L &&
+                        val preservePersistedQuota = slice.hasCredentials &&
+                            slice.setupCompleted &&
+                            slice.quotaRefreshedMs == 0L &&
                             slice.quotaGroups.isEmpty() &&
                             current.quotaRefreshedMs > 0L &&
                             current.quotaGroups.isNotEmpty()

@@ -6,7 +6,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.androidworkspace.chat.CodexStreamAdapter
+import com.androidworkspace.chat.OpenCodeStreamAdapter
 import com.androidworkspace.chat.StreamJsonManager
+import com.androidworkspace.runtime.CodexInstallManager
+import com.androidworkspace.runtime.CodexInstallState
 import com.androidworkspace.chat.SubagentTranscriptReader
 import com.androidworkspace.model.ArtifactItem
 import com.androidworkspace.model.ChatMessage
@@ -21,9 +25,14 @@ import com.androidworkspace.runtime.AuthManager
 import com.androidworkspace.runtime.DynamicModelRepository
 import com.androidworkspace.runtime.EnvironmentBootstrapper
 import com.androidworkspace.runtime.GlibcSymlinkManager
+import com.androidworkspace.runtime.OpenCodeInstallManager
+import com.androidworkspace.runtime.OpenCodeInstallState
+import com.androidworkspace.runtime.OpenCodeModelInfo
+import com.androidworkspace.runtime.OpenCodeModelRepository
 import com.androidworkspace.runtime.PtyAuthManager
 import com.androidworkspace.runtime.QuotaInfo
 import com.androidworkspace.service.AppSettings
+import com.androidworkspace.service.EngineType
 import com.androidworkspace.service.voice.LiveVoiceCoordinator
 import com.androidworkspace.service.voice.LiveVoiceUiState
 import com.androidworkspace.service.voice.VoiceAudioRoute
@@ -53,6 +62,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val streamManager = StreamJsonManager.getInstance(application)
     private val appSettings = AppSettings.getInstance(application)
+    private val openCodeInstallManager = OpenCodeInstallManager.getInstance(application)
+    private val openCodeModelRepo = OpenCodeModelRepository.getInstance(application)
+    private val codexInstallManager = CodexInstallManager.getInstance(application)
     private val authManager = AuthManager(application)
     private val dynamicModelRepo = DynamicModelRepository.getInstance(application)
     // BUG-004: Route interactive OAuth login through PtyAuthManager rather than broken stream-json pipes
@@ -80,6 +92,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val engineError: StateFlow<String?> = streamManager.engineError
     val queuedPrompts: StateFlow<List<QueuedPrompt>> = streamManager.queuedPrompts
     val queuedMessagesMode: StateFlow<String> = appSettings.queuedMessagesMode
+    val completedTodoTurnEvents = streamManager.completedTodoTurnEvents
     val authEvent: StateFlow<AuthEvent?> = combine(
         ptyAuthManager.authEvent,
         streamManager.authEvent
@@ -92,6 +105,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val _streamAuthSubmitting = MutableStateFlow(false)
     private val _streamAuthError = MutableStateFlow<String?>(null)
+    private val _openCodeLoginRequested = MutableStateFlow(false)
+    val openCodeLoginRequested: StateFlow<Boolean> = _openCodeLoginRequested.asStateFlow()
+
+    private val _codexLoginRequested = MutableStateFlow(false)
+    val codexLoginRequested: StateFlow<Boolean> = _codexLoginRequested.asStateFlow()
+
+    fun consumeCodexLoginRequest() {
+        _codexLoginRequested.value = false
+    }
+
+    private val _engineSwitchPill = MutableStateFlow<String?>(null)
+    val engineSwitchPill: StateFlow<String?> = _engineSwitchPill.asStateFlow()
+
+    fun showEngineSwitchPill(message: String) {
+        _engineSwitchPill.value = message
+    }
+
+    fun dismissEngineSwitchPill() {
+        _engineSwitchPill.value = null
+    }
+
+    fun consumeOpenCodeLoginRequest() {
+        _openCodeLoginRequested.value = false
+    }
 
     val authError: StateFlow<String?> = combine(
         ptyAuthManager.authError,
@@ -114,6 +151,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = ptyAuthManager.isSubmitting.value || _streamAuthSubmitting.value
     )
     val selectedModel: StateFlow<String> = appSettings.selectedModel
+    val selectedEngine: StateFlow<EngineType> = appSettings.selectedEngine
+    val openCodeModel: StateFlow<String> = appSettings.openCodeModel
+    val codexModel: StateFlow<String> = appSettings.codexModel
+    val openCodeInstallState: StateFlow<OpenCodeInstallState> = openCodeInstallManager.installState
+    val openCodeFreeModels: StateFlow<List<OpenCodeModelInfo>> = openCodeModelRepo.freeModels
+    val openCodeAllModels: StateFlow<List<OpenCodeModelInfo>> = openCodeModelRepo.models
+    val isRefreshingOpenCodeModels: StateFlow<Boolean> = openCodeModelRepo.isRefreshing
+    val openCodeModelError: StateFlow<String?> = openCodeModelRepo.lastError
+    val codexInstallState: StateFlow<CodexInstallState> = codexInstallManager.installState
+    private val _isAgyaInstalled = MutableStateFlow(false)
+    val isAgyaInstalled: StateFlow<Boolean> = _isAgyaInstalled.asStateFlow()
+    val engineSwitchState: StateFlow<StreamJsonManager.EngineSwitchState> = streamManager.engineSwitchState
     val activeWorkspace: StateFlow<String> = appSettings.activeWorkspace
     val showLoggerButton: StateFlow<Boolean> = appSettings.showLoggerButton
     val showTerminalButton: StateFlow<Boolean> = appSettings.showTerminalButton
@@ -206,13 +255,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val voiceAutoReadAloud: StateFlow<Boolean> = appSettings.voiceAutoReadAloud
 
     fun startLiveVoice() {
+        if (appSettings.selectedEngine.value.isExternalCli) {
+            streamManager.addSystemNotice(
+                "Live Duplex Voice (/voice live) is only supported on the Antigravity engine. Use /voice dictate or /voice tts on.",
+                isError = false
+            )
+            return
+        }
         liveVoiceCoordinator.startLiveSession()
     }
 
     fun requestOpenLiveVoice() {
-        if (!liveVoiceState.value.isActive) {
-            _voiceUiActions.tryEmit(VoiceUiAction.OPEN_LIVE)
+        if (appSettings.selectedEngine.value.isExternalCli) {
+            streamManager.addSystemNotice(
+                "Live Duplex Voice (/voice live) is only supported on the Antigravity engine. Use /voice dictate or /voice tts on.",
+                isError = false
+            )
+            return
         }
+        val current = liveVoiceState.value
+        if (!current.isActive) {
+            _voiceUiActions.tryEmit(VoiceUiAction.OPEN_LIVE)
+        } else if (current.isMinimized) {
+            liveVoiceCoordinator.setMinimized(false)
+        }
+    }
+
+    fun minimizeLiveVoice() {
+        liveVoiceCoordinator.setMinimized(true)
+    }
+
+    fun expandLiveVoice() {
+        liveVoiceCoordinator.setMinimized(false)
     }
 
     fun stopLiveVoice() {
@@ -277,13 +351,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             appSettings.setupCompleted.collect { completed ->
+                val agyaReady = withContext(Dispatchers.IO) { glibcManager.isEngineInstalled() }
+                _isAgyaInstalled.value = agyaReady
+                if (appSettings.selectedEngine.value.isExternalCli) {
+                    _isOfflineMode.value = false
+                    return@collect
+                }
                 val hasCreds = checkSavedCredentials()
                 val hasActiveConv = !streamManager.conversationId.value.isNullOrBlank()
                 _isOfflineMode.value = !hasCreds && !hasActiveConv
-                if (completed && hasCreds) {
+                if (completed && hasCreds && agyaReady) {
                     streamManager.ensureSessionStarted()
                     // Auto-refresh dynamic models when session starts
                     dynamicModelRepo.refreshModelsAndQuota()
+                }
+            }
+        }
+        viewModelScope.launch {
+            appSettings.selectedEngine.collect { engine ->
+                _isAgyaInstalled.value = withContext(Dispatchers.IO) { glibcManager.isEngineInstalled() }
+                if (engine.isExternalCli) {
+                    _isOfflineMode.value = false
+                } else {
+                    refreshAuthStatus()
                 }
             }
         }
@@ -333,13 +423,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     postTurnQuotaRefreshJob?.cancel()
                 } else if (wasGenerating && !generating) {
                     postTurnQuotaRefreshJob?.cancel()
-                    postTurnQuotaRefreshJob = viewModelScope.launch {
-                        delay(800L)
-                        if (!streamManager.isGenerating.value) {
-                            dynamicModelRepo.refreshQuotaOnly(
-                                forceRefresh = false,
-                                isAgentRunning = false
-                            )
+                    if (appSettings.selectedEngine.value == EngineType.AGY) {
+                        postTurnQuotaRefreshJob = viewModelScope.launch {
+                            delay(800L)
+                            if (!streamManager.isGenerating.value && appSettings.selectedEngine.value == EngineType.AGY) {
+                                dynamicModelRepo.refreshQuotaOnly(
+                                    forceRefresh = false,
+                                    isAgentRunning = false
+                                )
+                            }
                         }
                     }
                 }
@@ -354,12 +446,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshModels() {
         viewModelScope.launch {
-            dynamicModelRepo.refreshModelsAndQuota(forceRefresh = true)
+            when (appSettings.selectedEngine.value) {
+                EngineType.OPENCODE -> openCodeModelRepo.refreshModels(forceRefresh = true)
+                EngineType.CODEX -> Unit
+                EngineType.AGY -> {
+                    if (withContext(Dispatchers.IO) { glibcManager.isEngineInstalled() }) {
+                        dynamicModelRepo.refreshModelsAndQuota(forceRefresh = true)
+                    }
+                }
+            }
         }
     }
 
     fun refreshModelsForPicker() {
         viewModelScope.launch {
+            if (appSettings.selectedEngine.value.isExternalCli) return@launch
+            if (!withContext(Dispatchers.IO) { glibcManager.isEngineInstalled() }) return@launch
             dynamicModelRepo.refreshQuotaOnly(
                 forceRefresh = false,
                 isAgentRunning = isGenerating.value
@@ -369,10 +471,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAuthStatus() {
         viewModelScope.launch {
+            if (appSettings.selectedEngine.value.isExternalCli) {
+                _isOfflineMode.value = false
+                return@launch
+            }
             val hasCreds = checkSavedCredentials()
             val hasActiveConv = !streamManager.conversationId.value.isNullOrBlank()
             _isOfflineMode.value = !hasCreds && !hasActiveConv
         }
+    }
+
+    fun selectEngine(engine: EngineType) {
+        appSettings.setSelectedEngine(engine)
+    }
+
+    fun setOpenCodeModel(model: String) {
+        appSettings.setOpenCodeModel(model)
+    }
+
+    fun refreshOpenCodeModels(forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            openCodeModelRepo.refreshModels(forceRefresh = forceRefresh)
+        }
+    }
+
+    fun setCodexModel(model: String) {
+        appSettings.setCodexModel(model)
+    }
+
+    fun installCodex() {
+        viewModelScope.launch { codexInstallManager.install() }
+    }
+
+    private fun isExternalCliInstalled(engine: EngineType): Boolean = when (engine) {
+        EngineType.OPENCODE -> openCodeInstallManager.isInstalled()
+        EngineType.CODEX -> codexInstallManager.isInstalled()
+        EngineType.AGY -> glibcManager.isEngineInstalled()
     }
 
     /**
@@ -416,7 +550,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun openUsageSheet() {
         _showUsageSheet.value = true
         viewModelScope.launch {
-            dynamicModelRepo.refreshModelsAndQuota(forceRefresh = false)
+            if (!appSettings.selectedEngine.value.isExternalCli &&
+                withContext(Dispatchers.IO) { glibcManager.isEngineInstalled() }
+            ) {
+                dynamicModelRepo.refreshModelsAndQuota(forceRefresh = false)
+            }
         }
     }
 
@@ -476,20 +614,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         streamManager.clearQueuedPrompts()
     }
 
+    private var transcriptJob: Job? = null
+
     fun openSubagentTranscript(workerName: String, logUri: String) {
+        transcriptJob?.cancel()
         _transcriptWorkerName.value = workerName
+        _transcriptEntries.value = emptyList()
         _isLoadingTranscript.value = true
-        viewModelScope.launch {
+        transcriptJob = viewModelScope.launch {
             val entries = withContext(Dispatchers.IO) {
                 val file = SubagentTranscriptReader.resolveTranscriptFile(logUri, homeDir)
                 SubagentTranscriptReader.readTranscriptEntries(file)
             }
-            _transcriptEntries.value = entries
-            _isLoadingTranscript.value = false
+            if (_transcriptWorkerName.value == workerName) {
+                _transcriptEntries.value = entries
+                _isLoadingTranscript.value = false
+            }
         }
     }
 
     fun dismissSubagentTranscript() {
+        transcriptJob?.cancel()
+        transcriptJob = null
         _transcriptWorkerName.value = null
         _transcriptEntries.value = emptyList()
         _isLoadingTranscript.value = false
@@ -545,8 +691,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // 2. Query `agy plugin list --json` when setup is completed
-            if (appSettings.setupCompleted.value) {
+            // 2. Query `agy plugin list --json` only when setup is completed and Antigravity engine is installed
+            if (appSettings.setupCompleted.value &&
+                !appSettings.selectedEngine.value.isExternalCli &&
+                glibcManager.isEngineInstalled()
+            ) {
                 runCatching {
                     processManager.executeWithTimeout(15_000L, "plugin", "list", "--json")
                 }.onSuccess { result ->
@@ -675,8 +824,52 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         forwardToEngine(effectivePrompt)
     }
 
-    private fun forwardToEngine(prompt: String) {
+    fun executeTodoPrompt(todoId: String, todoTitle: String, prompt: String) {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty()) return
+
+        if (isGenerating.value) {
+            val accepted = streamManager.enqueueOrSendPrompt(
+                text = trimmed,
+                mode = appSettings.queuedMessagesMode.value,
+                linkedTodoId = todoId,
+                linkedTodoTitle = todoTitle
+            )
+            if (!accepted) {
+                streamManager.addSystemNotice(
+                    "Prompt queue is full (max 10). Wait for a turn to finish or clear queued prompts.",
+                    isError = true
+                )
+            }
+            return
+        }
+
+        forwardToEngine(trimmed, linkedTodoId = todoId, linkedTodoTitle = todoTitle)
+    }
+
+    private fun forwardToEngine(
+        prompt: String,
+        linkedTodoId: String? = null,
+        linkedTodoTitle: String? = null
+    ) {
         viewModelScope.launch {
+            val currentEngine = appSettings.selectedEngine.value
+            if (currentEngine.isExternalCli) {
+                _isOfflineMode.value = false
+                val installed = withContext(Dispatchers.IO) { isExternalCliInstalled(currentEngine) }
+                if (!installed) {
+                    streamManager.addMessage(ChatMessage.User(content = prompt))
+                    streamManager.addSystemNotice(
+                        "${currentEngine.displayName} is not installed. Tap the Aw logo in Chat to install ${currentEngine.displayName}.",
+                        isError = true
+                    )
+                    liveVoiceCoordinator.notifyExternalTurnError("${currentEngine.displayName} is not installed. Tap the Aw logo in Chat to install it first.")
+                    return@launch
+                }
+                streamManager.sendUserPrompt(prompt, linkedTodoId = linkedTodoId, linkedTodoTitle = linkedTodoTitle)
+                return@launch
+            }
+
             // If in offline mode, do not spawn engine blindly
             val hasCreds = checkSavedCredentials()
             val hasActiveConv = !streamManager.conversationId.value.isNullOrBlank()
@@ -689,7 +882,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             _isOfflineMode.value = false
-            streamManager.sendUserPrompt(prompt)
+            streamManager.sendUserPrompt(prompt, linkedTodoId = linkedTodoId, linkedTodoTitle = linkedTodoTitle)
         }
     }
 
@@ -705,6 +898,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun dispatchSwarmControl(agentName: String, prompt: String) {
         if (agentName.isBlank()) return
+        if (appSettings.selectedEngine.value.isExternalCli) {
+            streamManager.addSystemNotice(
+                "/swarm controls are only supported with the Antigravity engine.",
+                isError = true
+            )
+            return
+        }
         if (isGenerating.value) {
             streamManager.addSystemNotice(
                 "Engine is currently generating a response. Wait for the current turn to finish before managing \"$agentName\".",
@@ -751,6 +951,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            val currentEngine = appSettings.selectedEngine.value
+            if (currentEngine.isExternalCli) {
+                _isOfflineMode.value = false
+                val installed = withContext(Dispatchers.IO) { isExternalCliInstalled(currentEngine) }
+                if (!installed) {
+                    streamManager.addMessage(ChatMessage.User(content = placeholder))
+                    streamManager.addSystemNotice(
+                        "${currentEngine.displayName} is not installed. Tap the Aw logo in Chat to install ${currentEngine.displayName}.",
+                        isError = true
+                    )
+                    return@launch
+                }
+                streamManager.sendVoicePrompt(audioFile, placeholder, userPrompt)
+                return@launch
+            }
+
             val hasCreds = checkSavedCredentials()
             val hasActiveConv = !streamManager.conversationId.value.isNullOrBlank()
             if (!hasCreds && !hasActiveConv) {
@@ -809,7 +1025,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     "• /learn — Persist corrections and setup to GEMINI.md\n" +
                     "• /workflow [script] — Run dynamic subagent orchestration workflow\n" +
                     "• /swarm [task] — Collaborate with parallel native agent swarm\n" +
-                    "• /login — Start Google sign-in session\n" +
+                    (if (appSettings.selectedEngine.value.isExternalCli) {
+                        "• /login — Configure ${appSettings.selectedEngine.value.displayName} provider credentials\n"
+                    } else {
+                        "• /login — Start Google sign-in session\n"
+                    }) +
                     "• /logout — Revoke authentication and sign out\n" +
                     "• /help — Show this help message"
                 )
@@ -817,6 +1037,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             is SlashCommand.Status -> {
                 viewModelScope.launch {
+                    val activeEngine = appSettings.selectedEngine.value
+                    if (activeEngine.isExternalCli) {
+                        val installed = withContext(Dispatchers.IO) { isExternalCliInstalled(activeEngine) }
+                        val cliVersion = withContext(Dispatchers.IO) {
+                            when (activeEngine) {
+                                EngineType.OPENCODE -> openCodeInstallManager.getInstalledVersion()
+                                EngineType.CODEX -> codexInstallManager.getInstalledVersion()
+                                EngineType.AGY -> null
+                            }
+                        } ?: "not installed"
+                        val cliModel = appSettings.modelForEngine(activeEngine).ifBlank { "default (${activeEngine.displayName} config)" }
+                        val ws = appSettings.activeWorkspace.value
+                        val sessionId = streamManager.conversationId.value ?: "none"
+                        streamManager.addSystemNotice(
+                            "Session Status:\n" +
+                            "• Engine: ${activeEngine.displayName} ($cliVersion)\n" +
+                            "• Install Status: ${if (installed) "Installed" else "Not Installed"}\n" +
+                            "• Active Model: $cliModel\n" +
+                            "• Session ID: $sessionId\n" +
+                            "• Workspace: $ws"
+                        )
+                        return@launch
+                    }
                     val model = appSettings.selectedModel.value
                     val effort = appSettings.reasoningEffort.value
                     val perm = appSettings.permissionMode.value
@@ -837,6 +1080,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             is SlashCommand.Model -> {
                 val rawArg = parsed.modelId.trim()
+                val activeEngine = appSettings.selectedEngine.value
+                if (activeEngine.isExternalCli) {
+                    if (rawArg.isEmpty()) {
+                        val current = appSettings.modelForEngine(activeEngine).ifBlank { "default (${activeEngine.displayName} config)" }
+                        streamManager.addSystemNotice("Current ${activeEngine.displayName} model: $current")
+                    } else {
+                        val parts = rawArg.split(Regex("""\s+"""), limit = 2)
+                        val modelSlug = parts[0]
+                        val oneShotPrompt = parts.getOrNull(1)?.trim().orEmpty()
+                        if (oneShotPrompt.isNotEmpty()) {
+                            viewModelScope.launch {
+                                val installed = withContext(Dispatchers.IO) { isExternalCliInstalled(activeEngine) }
+                                if (!installed) {
+                                    streamManager.addSystemNotice(
+                                        "${activeEngine.displayName} is not installed. Tap the Aw logo in Chat to install it.",
+                                        isError = true
+                                    )
+                                    return@launch
+                                }
+                                streamManager.runOneShotModelPrompt(modelSlug, oneShotPrompt)
+                            }
+                        } else {
+                            when (activeEngine) {
+                                EngineType.OPENCODE -> appSettings.setOpenCodeModel(modelSlug)
+                                EngineType.CODEX -> appSettings.setCodexModel(modelSlug)
+                                EngineType.AGY -> Unit
+                            }
+                            streamManager.addSystemNotice("Active ${activeEngine.displayName} model switched to: $modelSlug")
+                        }
+                    }
+                    return
+                }
                 if (rawArg.isEmpty()) {
                     streamManager.addSystemNotice("Current model: ${appSettings.selectedModel.value}")
                 } else {
@@ -887,6 +1162,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             is SlashCommand.Boost -> {
+                if (selectedEngine.value.isExternalCli) {
+                    streamManager.addSystemNotice(
+                        "Boost mode (/boost) applies to the Antigravity engine. ${selectedEngine.value.displayName} reasoning settings are configured via its provider/model config."
+                    )
+                    return
+                }
                 val arg = command.trim().split(Regex("\\s+"), limit = 2).getOrNull(1)?.trim().orEmpty()
                 val effortLevels = setOf("low", "medium", "high", "xhigh", "max")
                 if (arg.lowercase() in effortLevels) {
@@ -913,6 +1194,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             is SlashCommand.Usage -> {
+                val activeEngine = appSettings.selectedEngine.value
+                if (activeEngine.isExternalCli) {
+                    val usage = streamManager.recalculateSessionTokenUsage()
+                    streamManager.addSystemNotice(
+                        "${activeEngine.displayName} Session Usage:\n" +
+                        "• Input Tokens: ${usage.inputTokens}\n" +
+                        "• Output Tokens: ${usage.outputTokens}\n" +
+                        "• Reasoning Tokens: ${usage.thinkingTokens}\n" +
+                        "• Total Tokens: ${usage.totalTokens}\n" +
+                        "Provider quota is managed in your ${activeEngine.displayName} provider console."
+                    )
+                    return
+                }
                 _showUsageSheet.value = true
                 viewModelScope.launch {
                     val hasCreds = checkSavedCredentials()
@@ -936,17 +1230,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     btwJob?.cancel()
                     val targetConvId = streamManager.conversationId.value
+                    val activeEngine = appSettings.selectedEngine.value
                     btwJob = viewModelScope.launch {
-                        refreshAuthStatus()
-                        val hasCreds = checkSavedCredentials()
-                        val hasActiveConv = !targetConvId.isNullOrBlank()
-                        if (!hasCreds && !hasActiveConv) {
-                            _isOfflineMode.value = true
-                            streamManager.addSystemNotice(
-                                "Offline Mode: Sign-in is required to ask /btw questions. Type /login to authenticate with Google.",
-                                isError = true
-                            )
-                            return@launch
+                        if (activeEngine.isExternalCli) {
+                            _isOfflineMode.value = false
+                            val installed = withContext(Dispatchers.IO) { isExternalCliInstalled(activeEngine) }
+                            if (!installed) {
+                                streamManager.addSystemNotice(
+                                    "${activeEngine.displayName} is not installed. Tap the Aw logo in Chat to install it.",
+                                    isError = true
+                                )
+                                return@launch
+                            }
+                        } else {
+                            refreshAuthStatus()
+                            val hasCreds = checkSavedCredentials()
+                            val hasActiveConv = !targetConvId.isNullOrBlank()
+                            if (!hasCreds && !hasActiveConv) {
+                                _isOfflineMode.value = true
+                                streamManager.addSystemNotice(
+                                    "Offline Mode: Sign-in is required to ask /btw questions. Type /login to authenticate with Google.",
+                                    isError = true
+                                )
+                                return@launch
+                            }
                         }
 
                         val btwId = UUID.randomUUID().toString()
@@ -964,18 +1271,50 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                         withContext(Dispatchers.IO) {
                             try {
-                                val result = processManager.runPrintPrompt(
-                                    prompt = question,
-                                    model = appSettings.selectedModel.value,
-                                    conversationId = targetConvId,
-                                    workingDir = workingDir,
-                                    timeoutMs = 60_000L
-                                )
-                                if (streamManager.conversationId.value != targetConvId) {
-                                    return@withContext
+                                val output: String
+                                val isErr: Boolean
+                                if (activeEngine.isExternalCli) {
+                                    val cliModel = appSettings.modelForEngine(activeEngine)
+                                    val resPair: Pair<String, Boolean> = when (activeEngine) {
+                                        EngineType.OPENCODE -> {
+                                            val result = OpenCodeStreamAdapter(getApplication()).runOneShot(
+                                                prompt = question,
+                                                model = cliModel,
+                                                workingDir = workingDir.absolutePath
+                                            )
+                                            result.getOrElse { err ->
+                                                err.message?.takeIf { it.isNotBlank() } ?: "OpenCode request failed."
+                                            } to result.isFailure
+                                        }
+                                        EngineType.CODEX -> {
+                                            val out = CodexStreamAdapter(getApplication()).runOneShot(
+                                                prompt = question,
+                                                model = cliModel,
+                                                workingDir = workingDir.absolutePath
+                                            )
+                                            out to out.startsWith("Codex error:")
+                                        }
+                                        EngineType.AGY -> "" to false
+                                    }
+                                    if (streamManager.conversationId.value != targetConvId) {
+                                        return@withContext
+                                    }
+                                    output = resPair.first
+                                    isErr = resPair.second
+                                } else {
+                                    val result = processManager.runPrintPrompt(
+                                        prompt = question,
+                                        model = appSettings.selectedModel.value,
+                                        conversationId = targetConvId,
+                                        workingDir = workingDir,
+                                        timeoutMs = 60_000L
+                                    )
+                                    if (streamManager.conversationId.value != targetConvId) {
+                                        return@withContext
+                                    }
+                                    output = result.stdout.trim().ifBlank { result.stderr.trim() }
+                                    isErr = result.exitCode != 0
                                 }
-                                val output = result.stdout.trim().ifBlank { result.stderr.trim() }
-                                val isErr = result.exitCode != 0
                                 streamManager.updateMessageById(btwId) { msg ->
                                     if (msg is ChatMessage.Btw) {
                                         msg.copy(
@@ -988,6 +1327,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                 }
                             } catch (e: CancellationException) {
+                                streamManager.updateMessageById(btwId) { msg ->
+                                    if (msg is ChatMessage.Btw && msg.isLoading) {
+                                        msg.copy(
+                                            answer = "Request cancelled.",
+                                            isLoading = false,
+                                            isError = true
+                                        )
+                                    } else {
+                                        msg
+                                    }
+                                }
                                 throw e
                             } catch (error: Exception) {
                                 if (streamManager.conversationId.value == targetConvId) {
@@ -1018,6 +1368,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             is SlashCommand.Effort -> {
+                if (selectedEngine.value.isExternalCli) {
+                    streamManager.addSystemNotice(
+                        "Reasoning effort (/effort) applies to the Antigravity engine. ${selectedEngine.value.displayName} model reasoning is configured in its provider/model config."
+                    )
+                    return
+                }
                 val active = appSettings.selectedModel.value
                 val supported = DynamicModelRepository.supportedEffortTiers(active)
                 if (supported.isEmpty()) {
@@ -1074,9 +1430,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 com.androidworkspace.service.ChatLogger.getInstance(getApplication()).logVoice("SLASH_CMD", "/voice $mode")
                 when {
                     mode.isEmpty() || mode == "live" -> {
-                        _voiceUiActions.tryEmit(VoiceUiAction.OPEN_LIVE)
+                        if (appSettings.selectedEngine.value.isExternalCli) {
+                            streamManager.addSystemNotice(
+                                "Live Duplex Voice (/voice live) is only supported on the Antigravity engine. Use /voice dictate or /voice tts on."
+                            )
+                        } else {
+                            _voiceUiActions.tryEmit(VoiceUiAction.OPEN_LIVE)
+                        }
                     }
                     mode == "duplex" || mode.startsWith("duplex ") -> {
+                        if (appSettings.selectedEngine.value.isExternalCli) {
+                            streamManager.addSystemNotice(
+                                "Live Voice duplex is only supported on the Antigravity engine."
+                            )
+                            return
+                        }
                         val sub = mode.removePrefix("duplex").trim()
                         val next = when (sub) {
                             "on", "true", "1" -> true
@@ -1195,6 +1563,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun triggerAuthOrLogin() {
+        val currentEngine = appSettings.selectedEngine.value
+        if (currentEngine == EngineType.OPENCODE) {
+            _openCodeLoginRequested.value = true
+            return
+        }
+        if (currentEngine == EngineType.CODEX) {
+            _codexLoginRequested.value = true
+            return
+        }
+        triggerGoogleAuth()
+    }
+
+    fun triggerGoogleAuth() {
         if (ptyAuthManager.isAlreadyAuthenticated()) {
             streamManager.addSystemNotice(
                 "You are already signed in with saved OAuth credentials. Use /logout first if you want to switch accounts."

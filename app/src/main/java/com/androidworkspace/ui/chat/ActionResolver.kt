@@ -108,18 +108,21 @@ object ActionResolver {
         return when {
             // Read
             cleanName == "read_file" || cleanName == "readfile" || cleanName == "read" ||
-                    cleanName == "view_file" || cleanName == "cat" -> ToolActionType.READ
+                    cleanName == "view_file" || cleanName == "cat" ||
+                    cleanName == "list" || cleanName == "ls" ||
+                    cleanName == "todoread" || cleanName == "read_many_files" -> ToolActionType.READ
 
             // Edit
             cleanName == "edit_file" || cleanName == "editfile" || cleanName == "edit" ||
                     cleanName == "modify_file" || cleanName == "patch_file" ||
+                    cleanName == "patch" || cleanName == "multiedit" ||
                     cleanName == "apply_patch" || cleanName == "replace_file_content" ||
                     cleanName == "multi_replace_file_content" || cleanName == "sed_file" -> ToolActionType.EDIT
 
             // Write
             cleanName == "write_file" || cleanName == "writefile" || cleanName == "write" ||
                     cleanName == "create_file" || cleanName == "save_file" ||
-                    cleanName == "write_to_file" -> ToolActionType.WRITE
+                    cleanName == "write_to_file" || cleanName == "todowrite" -> ToolActionType.WRITE
 
             // Command / Run
             cleanName == "run_command" || cleanName == "runcommand" || cleanName == "run" ||
@@ -129,13 +132,15 @@ object ActionResolver {
 
             // Search
             cleanName == "search_web" || cleanName == "searchweb" || cleanName == "web_search" ||
+                    cleanName == "websearch" || cleanName == "webfetch" || cleanName == "web_fetch" ||
                     cleanName == "search" || cleanName == "google_search" ||
+                    cleanName == "grep" || cleanName == "glob" || cleanName == "codesearch" ||
                     cleanName == "grep_search" || cleanName == "find_by_name" -> ToolActionType.SEARCH
 
             // Subagent / Delegation
             cleanName == "invoke_subagent" || cleanName == "invokesubagent" ||
                     cleanName == "define_subagent" || cleanName == "send_message" ||
-                    cleanName == "post_message" ||
+                    cleanName == "post_message" || cleanName == "task" ||
                     cleanName == "swarm" || cleanName == "subagent" || cleanName == "delegate" ||
                     cleanName == "agent" || cleanName == "run_workflow" ||
                     cleanName == "manage_subagents" || cleanName == "browser_subagent" -> ToolActionType.SUBAGENT
@@ -231,7 +236,7 @@ object ActionResolver {
             }
 
             ToolActionType.SEARCH -> {
-                val query = extractJsonStringField(safeJson, "query", "search_query", "Query", "q", "term", "pattern", "Pattern")
+                val query = extractJsonStringField(safeJson, "query", "search_query", "Query", "q", "term", "pattern", "Pattern", "url", "URL")
                 if (!query.isNullOrBlank()) {
                     truncate(query, maxLength)
                 } else {
@@ -241,7 +246,7 @@ object ActionResolver {
 
             ToolActionType.SUBAGENT -> {
                 val action = extractJsonStringField(safeJson, "action", "Action")
-                val rawName = extractJsonStringField(safeJson, "name", "TypeName", "Name", "Recipient", "recipient", "subagent_name", "agent_name", "sender")
+                val rawName = extractJsonStringField(safeJson, "name", "TypeName", "Name", "Recipient", "recipient", "subagent_name", "subagent_type", "agent_name", "sender")
                 val role = extractJsonStringField(safeJson, "Role", "role")
                 val resolvedRoleAsName = rawName.equals("self", ignoreCase = true) && !role.isNullOrBlank()
                 val name = if (resolvedRoleAsName) role else rawName

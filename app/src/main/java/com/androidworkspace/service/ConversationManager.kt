@@ -122,23 +122,6 @@ class ConversationManager(private val context: Context) {
         }
     }
 
-    private fun resolveTranscriptFile(conversationDir: File): File? {
-        val nested = File(conversationDir, ".system_generated/logs/transcript.jsonl")
-        val candidate = if (nested.exists()) nested else File(conversationDir, "transcript.jsonl")
-        if (!candidate.exists() || !candidate.isFile || Files.isSymbolicLink(candidate.toPath())) {
-            return null
-        }
-        return try {
-            val canonicalCandidate = candidate.canonicalFile
-            if (!canonicalCandidate.toPath().startsWith(conversationDir.toPath())) {
-                return null
-            }
-            canonicalCandidate
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     /**
      * Converts a conversation transcript into formatted Markdown text for export or sharing.
      */
@@ -196,6 +179,35 @@ class ConversationManager(private val context: Context) {
     }
 
     /**
+     * Returns (byteLength, lastModifiedMs) for the conversation's transcript file, or null if absent.
+     */
+    suspend fun getTranscriptFingerprint(conversationId: String): Pair<Long, Long>? = withContext(Dispatchers.IO) {
+        val dir = resolveConversationDir(conversationId) ?: return@withContext null
+        val transcriptFile = resolveTranscriptFile(dir) ?: return@withContext null
+        transcriptFile.length() to transcriptFile.lastModified()
+    }
+
+    /**
+     * Finds the most recently updated conversation directory whose transcript was modified at or after [sinceMs].
+     */
+    suspend fun findLatestConversationIdSince(sinceMs: Long): String? = withContext(Dispatchers.IO) {
+        if (!brainDir.exists() || !brainDir.isDirectory) return@withContext null
+        val dirs = brainDir.listFiles()?.filter { it.isDirectory && !Files.isSymbolicLink(it.toPath()) }
+            ?: return@withContext null
+        var bestId: String? = null
+        var bestModified = sinceMs - 1L
+        for (dir in dirs) {
+            val transcript = resolveTranscriptFile(dir) ?: continue
+            val modified = transcript.lastModified()
+            if (modified > bestModified) {
+                bestModified = modified
+                bestId = dir.name
+            }
+        }
+        bestId
+    }
+
+    /**
      * Recursively deletes a conversation and its artifacts from disk.
      */
     suspend fun deleteConversation(conversationId: String): Boolean = withContext(Dispatchers.IO) {
@@ -214,6 +226,24 @@ class ConversationManager(private val context: Context) {
     }
 
     companion object {
+        private fun resolveTranscriptFile(conversationDir: File): File? {
+            val nested = File(conversationDir, ".system_generated/logs/transcript.jsonl")
+            val candidate = if (nested.exists()) nested else File(conversationDir, "transcript.jsonl")
+            if (!candidate.exists() || !candidate.isFile || Files.isSymbolicLink(candidate.toPath())) {
+                return null
+            }
+            return try {
+                val canonicalDir = conversationDir.canonicalFile.toPath()
+                val canonicalCandidate = candidate.canonicalFile
+                if (!canonicalCandidate.toPath().startsWith(canonicalDir)) {
+                    return null
+                }
+                canonicalCandidate
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         internal fun parseTranscriptMessages(transcriptFile: File): List<ChatMessage> {
             if (!transcriptFile.exists() || transcriptFile.length() == 0L) {
                 return emptyList()
@@ -417,11 +447,8 @@ class ConversationManager(private val context: Context) {
                     continue
                 }
 
-                val transcriptFile = File(dir, ".system_generated/logs/transcript.jsonl").let {
-                    if (it.exists()) it else File(dir, "transcript.jsonl")
-                }
-
-                if (!transcriptFile.exists() || transcriptFile.length() == 0L) {
+                val transcriptFile = resolveTranscriptFile(dir) ?: continue
+                if (transcriptFile.length() == 0L) {
                     continue
                 }
 

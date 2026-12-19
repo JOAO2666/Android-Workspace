@@ -24,6 +24,7 @@ import android.content.Context
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -197,7 +199,7 @@ fun ArtifactsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.88f)
+                .then(if (activeArtifact != null) Modifier.fillMaxHeight(0.88f) else Modifier)
                 .windowInsetsPadding(
                     WindowInsets.displayCutout
                         .union(WindowInsets.navigationBars)
@@ -384,7 +386,18 @@ fun ArtifactsSheet(
             ) {
                 when {
                     isLoadingFile -> {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        ) {
+                            com.androidworkspace.ui.components.LoadingMorphIndicator(size = 20.dp, contentDescription = null)
+                            Text(
+                                text = "Loading artifact...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     effectiveContent.isBlank() -> {
                         Text(
@@ -428,8 +441,9 @@ fun ArtifactsSheet(
                     if (activeArtifact.isReviewed) {
                         ArtifactReviewedChip()
                     } else if (activeArtifact.requestFeedback) {
-                        FilledTonalButton(
+                        Button(
                             onClick = { onProceed(activeArtifact) },
+                            shape = CircleShape,
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
                             Text("Proceed")

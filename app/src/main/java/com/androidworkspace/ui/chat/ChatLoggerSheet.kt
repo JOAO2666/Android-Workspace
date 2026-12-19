@@ -9,14 +9,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -144,12 +151,16 @@ fun ChatLoggerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        modifier = Modifier.fillMaxHeight(0.92f)
+        dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+                        .only(WindowInsetsSides.Horizontal)
+                )
                 .padding(top = 4.dp, start = 16.dp, end = 16.dp, bottom = 12.dp)
         ) {
             // Header Row
@@ -351,7 +362,8 @@ fun ChatLoggerSheet(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 76.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             items(
@@ -366,7 +378,9 @@ fun ChatLoggerSheet(
                             SmallFloatingActionButton(
                                 onClick = {
                                     scope.launch {
-                                        listState.animateScrollToItem(filteredLogs.size - 1)
+                                        if (filteredLogs.isNotEmpty()) {
+                                            listState.animateScrollToItem(filteredLogs.size - 1)
+                                        }
                                     }
                                 },
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,

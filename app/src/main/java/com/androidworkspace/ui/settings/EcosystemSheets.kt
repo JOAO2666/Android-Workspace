@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,6 +49,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -92,6 +95,8 @@ fun McpServersSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val selectedEngine by settingsViewModel.selectedEngine.collectAsState()
+    val targetEngine by settingsViewModel.mcpTargetEngine.collectAsState()
     val servers by settingsViewModel.mcpServers.collectAsState()
     val isLoading by settingsViewModel.isLoadingMcp.collectAsState()
     val actionInProgress by settingsViewModel.mcpActionInProgress.collectAsState()
@@ -101,7 +106,7 @@ fun McpServersSheet(
     var addDialogError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        settingsViewModel.loadMcpServers()
+        settingsViewModel.selectMcpTargetEngine(selectedEngine)
     }
 
     ModalBottomSheet(
@@ -113,10 +118,10 @@ fun McpServersSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 320.dp, max = 660.dp)
+                .heightIn(max = 660.dp)
                 .windowInsetsPadding(
                     WindowInsets.displayCutout.union(WindowInsets.navigationBars)
-                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                        .only(WindowInsetsSides.Horizontal)
                 )
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -124,11 +129,36 @@ fun McpServersSheet(
             SheetHeaderRow(
                 icon = Icons.Default.Terminal,
                 title = "MCP Servers",
-                subtitle = "Model Context Protocol tools & endpoints",
+                subtitle = "${targetEngine.displayName} • Model Context Protocol tools",
                 isBusy = isLoading || actionInProgress,
-                onRefresh = { settingsViewModel.loadMcpServers() },
+                onRefresh = { settingsViewModel.loadMcpServers(targetEngine) },
                 onClose = onDismiss
             )
+
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+            ) {
+                com.androidworkspace.service.EngineType.entries.forEachIndexed { idx, engine ->
+                    SegmentedButton(
+                        selected = targetEngine == engine,
+                        onClick = { settingsViewModel.selectMcpTargetEngine(engine) },
+                        enabled = !actionInProgress,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = idx,
+                            count = com.androidworkspace.service.EngineType.entries.size
+                        )
+                    ) {
+                        Text(
+                            text = engine.displayName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
 
             if (isLoading || actionInProgress) {
                 LinearProgressIndicator(
@@ -167,10 +197,26 @@ fun McpServersSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (!isLoading && servers.isEmpty()) {
+            if (isLoading && servers.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.androidworkspace.ui.components.LoadingMorphIndicator(size = 20.dp, contentDescription = null)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Loading MCP servers...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else if (servers.isEmpty()) {
                 EmptyEcosystemState(
                     title = "No MCP servers configured",
-                    subtitle = "Add a stdio command or HTTP MCP endpoint to extend Antigravity's tools."
+                    subtitle = "Add a stdio command or HTTP MCP endpoint for ${targetEngine.displayName}."
                 )
             } else {
                 LazyColumn(
@@ -180,7 +226,7 @@ fun McpServersSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    items(servers, key = { it.name }) { server ->
+                    items(servers, key = { "${targetEngine.id}:${it.name}" }) { server ->
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(
@@ -244,7 +290,7 @@ fun McpServersSheet(
                                             checked = server.enabled,
                                             enabled = !actionInProgress,
                                             onCheckedChange = { enabled ->
-                                                settingsViewModel.toggleMcpServer(server.name, enabled)
+                                                settingsViewModel.toggleMcpServer(server.name, enabled, targetEngine)
                                             }
                                         )
                                     }
@@ -268,7 +314,7 @@ fun McpServersSheet(
                                         Spacer(modifier = Modifier.width(8.dp))
                                     }
                                     IconButton(
-                                        onClick = { settingsViewModel.removeMcpServer(server.name) },
+                                        onClick = { settingsViewModel.removeMcpServer(server.name, targetEngine) },
                                         enabled = !actionInProgress,
                                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
@@ -289,6 +335,7 @@ fun McpServersSheet(
 
     if (showAddDialog) {
         AddMcpServerDialog(
+            targetEngineLabel = targetEngine.displayName,
             isBusy = actionInProgress,
             errorMessage = addDialogError,
             onClearError = { addDialogError = null },
@@ -296,14 +343,16 @@ fun McpServersSheet(
                 addDialogError = null
                 showAddDialog = false
             },
-            onConfirm = { name, transport, commandOrUrl, extraArgs, pairs ->
+            onConfirm = { name, transport, commandOrUrl, extraArgs, pairs, syncAllInstalled ->
                 addDialogError = null
                 settingsViewModel.addMcpServer(
                     name = name,
                     transport = transport,
                     commandOrUrl = commandOrUrl,
                     extraArgs = extraArgs,
-                    envOrHeaders = pairs
+                    envOrHeaders = pairs,
+                    targetEngine = targetEngine,
+                    syncAllInstalled = syncAllInstalled
                 ) { success ->
                     if (success) {
                         addDialogError = null
@@ -321,6 +370,7 @@ fun McpServersSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddMcpServerDialog(
+    targetEngineLabel: String,
     isBusy: Boolean,
     errorMessage: String?,
     onClearError: () -> Unit,
@@ -330,20 +380,22 @@ private fun AddMcpServerDialog(
         transport: String,
         commandOrUrl: String,
         extraArgs: String,
-        envOrHeaders: List<Pair<String, String>>
+        envOrHeaders: List<Pair<String, String>>,
+        syncAllInstalled: Boolean
     ) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var transport by remember { mutableStateOf("stdio") }
     var commandOrUrl by remember { mutableStateOf("") }
     var extraArgs by remember { mutableStateOf("") }
+    var syncAllInstalled by remember { mutableStateOf(false) }
     val kvPairs = remember { mutableStateListOf<Pair<String, String>>() }
     var newKey by remember { mutableStateOf("") }
     var newValue by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
-        title = { Text("Add MCP Server") },
+        title = { Text("Add MCP Server ($targetEngineLabel)") },
         text = {
             Column(
                 modifier = Modifier
@@ -471,6 +523,32 @@ private fun AddMcpServerDialog(
                         Icon(Icons.Default.Add, contentDescription = "Add entry")
                     }
                 }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .toggleable(
+                            value = syncAllInstalled,
+                            enabled = !isBusy,
+                            role = androidx.compose.ui.semantics.Role.Checkbox,
+                            onValueChange = { syncAllInstalled = it }
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = syncAllInstalled,
+                        onCheckedChange = null,
+                        enabled = !isBusy
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Also add to all installed engines (Antigravity, OpenCode, Codex)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         },
         confirmButton = {
@@ -481,7 +559,7 @@ private fun AddMcpServerDialog(
                     } else {
                         kvPairs.toList()
                     }
-                    onConfirm(name, transport, commandOrUrl, extraArgs, finalPairs)
+                    onConfirm(name, transport, commandOrUrl, extraArgs, finalPairs, syncAllInstalled)
                 },
                 enabled = !isBusy && name.isNotBlank() && commandOrUrl.isNotBlank()
             ) {
@@ -526,10 +604,10 @@ fun PluginsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 320.dp, max = 660.dp)
+                .heightIn(max = 660.dp)
                 .windowInsetsPadding(
                     WindowInsets.displayCutout.union(WindowInsets.navigationBars)
-                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                        .only(WindowInsetsSides.Horizontal)
                 )
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -537,7 +615,7 @@ fun PluginsSheet(
             SheetHeaderRow(
                 icon = Icons.Default.Extension,
                 title = "Plugins & Marketplaces",
-                subtitle = "Install, enable, or remove CLI plugins",
+                subtitle = "Antigravity Only • Install, enable, or remove CLI plugins",
                 isBusy = isLoading || actionInProgress,
                 onRefresh = { settingsViewModel.loadPlugins() },
                 onClose = onDismiss
@@ -586,7 +664,23 @@ fun PluginsSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (!isLoading && plugins.isEmpty()) {
+            if (isLoading && plugins.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.androidworkspace.ui.components.LoadingMorphIndicator(size = 20.dp, contentDescription = null)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Loading plugins...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else if (plugins.isEmpty()) {
                 EmptyEcosystemState(
                     title = "No plugins installed",
                     subtitle = "Install a plugin using name@marketplace above."
@@ -599,7 +693,7 @@ fun PluginsSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    items(plugins, key = { it.name }) { plugin ->
+                    items(plugins, key = { "${it.marketplace}:${it.name}" }) { plugin ->
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(
@@ -728,10 +822,10 @@ fun EcosystemConfigSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 360.dp, max = 680.dp)
+                .heightIn(max = 680.dp)
                 .windowInsetsPadding(
                     WindowInsets.displayCutout.union(WindowInsets.navigationBars)
-                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                        .only(WindowInsetsSides.Horizontal)
                 )
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -739,8 +833,8 @@ fun EcosystemConfigSheet(
             SheetHeaderRow(
                 icon = Icons.Default.Code,
                 title = editingItem?.name ?: "Skills, Rules & Hooks",
-                subtitle = editingItem?.let { "${it.scope} • ${it.category.name}" }
-                    ?: "Workspace & global Antigravity configuration",
+                subtitle = editingItem?.let { "${it.scope} • ${it.category.name} • ${it.compatibilityLabel}" }
+                    ?: "Skills & AGENTS.md: All Engines • Rules & Hooks: Antigravity",
                 isBusy = isLoading,
                 onRefresh = {
                     listError = null
@@ -788,7 +882,7 @@ fun EcosystemConfigSheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Managed rule: deployed automatically by Agya environment bootstrapper. Manual edits may be overwritten on reset.",
+                                text = "Managed rule: deployed automatically by the environment bootstrapper. Manual edits may be overwritten on reset.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
@@ -874,6 +968,7 @@ fun EcosystemConfigSheet(
                         SegmentedButton(
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = cat },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             shape = SegmentedButtonDefaults.itemShape(index = idx, count = options.size)
                         ) {
                             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -914,7 +1009,23 @@ fun EcosystemConfigSheet(
                     if (selectedCategory == null) configs else configs.filter { it.category == selectedCategory }
                 }
 
-                if (!isLoading && filtered.isEmpty()) {
+                if (isLoading && filtered.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        com.androidworkspace.ui.components.LoadingMorphIndicator(size = 20.dp, contentDescription = null)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Loading ecosystem files...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (filtered.isEmpty()) {
                     EmptyEcosystemState(
                         title = "No configuration files found",
                         subtitle = "Create a new Skill, Rule, or hooks.json file."
@@ -978,8 +1089,28 @@ fun EcosystemConfigSheet(
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
                                             )
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = if (item.compatibilityLabel == "All Engines") {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = item.compatibilityLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (item.compatibilityLabel == "All Engines") {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
                                             if (item.isManaged) {
                                                 Surface(
                                                     shape = RoundedCornerShape(6.dp),
@@ -1069,7 +1200,7 @@ fun EcosystemConfigSheet(
             text = {
                 Text(
                     if (item.isManaged) {
-                        "This is a managed rule deployed by Agya. Deleting it removes it from disk, though it may be recreated on environment reset."
+                        "This is a managed rule deployed automatically by the environment bootstrapper. Deleting it removes it from disk, though it may be recreated on environment reset."
                     } else {
                         "This will permanently delete ${item.name} (${item.scope})."
                     }
@@ -1156,12 +1287,40 @@ private fun CreateEcosystemConfigDialog(
                             Text(if (category == EcosystemConfigCategory.SKILL) "Skill Directory Name" else "Rule File Name")
                         },
                         placeholder = {
-                            Text(if (category == EcosystemConfigCategory.SKILL) "my-skill" else "coding-style")
+                            Text(if (category == EcosystemConfigCategory.SKILL) "my-skill" else "AGENTS.md or coding-style")
                         },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (category == EcosystemConfigCategory.RULE) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    name = "AGENTS.md"
+                                    onClearError()
+                                }
+                            ) {
+                                Text("Use AGENTS.md (All Engines)")
+                            }
+                        }
+                    }
                 }
+                Text(
+                    text = when {
+                        category == EcosystemConfigCategory.SKILL ->
+                            "Shared across Antigravity, OpenCode, and Codex (~/.agents/skills)."
+                        category == EcosystemConfigCategory.RULE && name.trim().equals("AGENTS.md", ignoreCase = true) ->
+                            "Portable instructions synced for Antigravity, OpenCode, and Codex."
+                        else ->
+                            "Antigravity-only rule/hook configuration."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 if (hasWorkspace) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -1349,12 +1508,14 @@ private fun EmptyEcosystemState(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }

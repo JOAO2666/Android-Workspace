@@ -1,5 +1,6 @@
 package com.androidworkspace
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -10,7 +11,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -18,6 +20,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,17 +31,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +57,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forum
@@ -57,7 +68,6 @@ import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -77,29 +87,45 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.androidworkspace.service.AgySessionService
 import com.androidworkspace.service.AppSettings
+import com.androidworkspace.service.voice.LiveVoiceRuntimeBridge
 import com.androidworkspace.ui.chat.ChatScreen
 import com.androidworkspace.ui.chat.ChatViewModel
 import com.androidworkspace.ui.chat.LiveVoiceOverlay
+import com.androidworkspace.ui.chat.MinimizedVoiceFloatingPill
+import com.androidworkspace.ui.components.EngineSwitchingOverlay
 import com.androidworkspace.ui.settings.AboutDialog
+import com.androidworkspace.ui.settings.MultiEngineScreen
 import com.androidworkspace.ui.settings.SettingsScreen
 import com.androidworkspace.ui.settings.SettingsViewModel
 import com.androidworkspace.ui.settings.TosDialog
@@ -110,11 +136,21 @@ import com.androidworkspace.ui.terminal.TerminalViewModel
 import com.androidworkspace.ui.workspaces.WorkspacesScreen
 import com.androidworkspace.ui.workspaces.WorkspacesViewModel
 import com.androidworkspace.ui.theme.AgyConsoleTheme
+import com.androidworkspace.ui.theme.AgyMotion
+import com.androidworkspace.ui.theme.AppThemePalette
 import com.androidworkspace.ui.theme.LocalReducedMotion
+import com.androidworkspace.ui.todo.TodoAiParsers
+import com.androidworkspace.ui.todo.TodoCategory
+import com.androidworkspace.ui.todo.TodoPriority
+import com.androidworkspace.ui.todo.TodoScreen
+import com.androidworkspace.ui.todo.TodoViewModel
 import kotlinx.coroutines.launch
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 enum class AppTab(val title: String, val icon: ImageVector) {
     CHAT("Chat", Icons.Default.Forum),
+    TODO("To-Do List", Icons.Default.Checklist),
     TERMINAL("Terminal", Icons.Default.Terminal),
     WORKSPACES("Workspaces", Icons.Default.FolderOpen),
     SETTINGS("Settings", Icons.Default.Tune)
@@ -127,6 +163,7 @@ class MainActivity : ComponentActivity() {
     private val workspacesViewModel: WorkspacesViewModel by viewModels()
     private val settingsViewModel: SettingsViewModel by viewModels()
     private val setupViewModel: SetupViewModel by viewModels()
+    private val todoViewModel: TodoViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -134,7 +171,7 @@ class MainActivity : ComponentActivity() {
 
         // Parse widget deep links before ViewModels initialize so cold-start workspace switches
         // take effect before StreamJsonManager boots its initial session.
-        val isFromHistory = (intent?.flags ?: 0) and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val isFromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !isFromHistory) {
             com.androidworkspace.widget.WidgetDeepLinkRouter.enqueueFromIntent(intent)
         }
@@ -143,6 +180,7 @@ class MainActivity : ComponentActivity() {
             AppSettings.getInstance(this).setActiveWorkspace(initialReq.path)
             AppSettings.getInstance(this).setTargetConversation(null)
         }
+        handleVoiceOverlayIntent(intent)
 
         // Start foreground execution service safely without crashing on Android 12+ background restrictions (BUG-017)
         try {
@@ -169,27 +207,42 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appSettings = remember { AppSettings.getInstance(this) }
             val themeMode by appSettings.themeMode.collectAsState()
+            val themePaletteId by appSettings.themePalette.collectAsState()
             val darkTheme = when (themeMode) {
                 "light" -> false
                 "dark" -> true
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
-            AgyConsoleTheme(darkTheme = darkTheme, dynamicColor = false) {
+            AgyConsoleTheme(
+                darkTheme = darkTheme,
+                themePalette = AppThemePalette.fromId(themePaletteId)
+            ) {
                 AppRoot(
                     chatViewModel = chatViewModel,
                     terminalViewModel = terminalViewModel,
                     workspacesViewModel = workspacesViewModel,
                     settingsViewModel = settingsViewModel,
-                    setupViewModel = setupViewModel
+                    setupViewModel = setupViewModel,
+                    todoViewModel = todoViewModel
                 )
             }
         }
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         com.androidworkspace.widget.WidgetDeepLinkRouter.enqueueFromIntent(intent)
+        handleVoiceOverlayIntent(intent)
+    }
+
+    private fun handleVoiceOverlayIntent(intent: Intent?) {
+        if (intent == null) return
+        val isFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!isFromHistory && intent.getBooleanExtra(LiveVoiceRuntimeBridge.EXTRA_EXPAND_LIVE_VOICE, false)) {
+            intent.removeExtra(LiveVoiceRuntimeBridge.EXTRA_EXPAND_LIVE_VOICE)
+            chatViewModel.expandLiveVoice()
+        }
     }
 }
 
@@ -199,7 +252,8 @@ fun AppRoot(
     terminalViewModel: TerminalViewModel,
     workspacesViewModel: WorkspacesViewModel,
     settingsViewModel: SettingsViewModel,
-    setupViewModel: SetupViewModel
+    setupViewModel: SetupViewModel,
+    todoViewModel: TodoViewModel
 ) {
     val context = LocalContext.current
     val appSettings = remember { AppSettings.getInstance(context) }
@@ -209,14 +263,34 @@ fun AppRoot(
     val setupCompleted by appSettings.setupCompleted.collectAsState()
     val alpineInstalled by appSettings.alpineInstalled.collectAsState()
     val glibcManager = remember { com.androidworkspace.runtime.GlibcSymlinkManager(context) }
-    var engineInstalled by remember { mutableStateOf(true) }
+    var anyEngineInstalled by remember { mutableStateOf(true) }
 
     // Reconcile disk state truth with preferences on startup and auto-sync bridging layer
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        val (diskEngineInstalled, diskAlpineInstalled) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            glibcManager.isEngineInstalled() to alpineManager.isInstalled()
+        val (diskAnyEngineInstalled, diskAlpineInstalled) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val agya = glibcManager.isEngineInstalled()
+            val openCode = com.androidworkspace.runtime.OpenCodeInstallManager.getInstance(context).isInstalled()
+            val codex = com.androidworkspace.runtime.CodexInstallManager.getInstance(context).isInstalled()
+            val anyInstalled = agya || openCode || codex
+            if (appSettings.setupCompleted.value && anyInstalled) {
+                val selected = appSettings.selectedEngine.value
+                val activeInstalled = when (selected) {
+                    com.androidworkspace.service.EngineType.AGY -> agya
+                    com.androidworkspace.service.EngineType.OPENCODE -> openCode
+                    com.androidworkspace.service.EngineType.CODEX -> codex
+                }
+                if (!activeInstalled) {
+                    val fallback = when {
+                        codex -> com.androidworkspace.service.EngineType.CODEX
+                        openCode -> com.androidworkspace.service.EngineType.OPENCODE
+                        else -> com.androidworkspace.service.EngineType.AGY
+                    }
+                    appSettings.setSelectedEngine(fallback)
+                }
+            }
+            anyInstalled to alpineManager.isInstalled()
         }
-        engineInstalled = diskEngineInstalled
+        anyEngineInstalled = diskAnyEngineInstalled
         if (alpineInstalled != diskAlpineInstalled) {
             appSettings.setAlpineInstalled(diskAlpineInstalled)
         }
@@ -229,6 +303,41 @@ fun AppRoot(
     }
 
     var showTerminalFromSetup by rememberSaveable { mutableStateOf(false) }
+    var setupAuthWatchEngine by rememberSaveable { mutableStateOf<String?>(null) }
+    var setupCodexBaselineMtime by rememberSaveable { mutableStateOf(0L) }
+    var setupOpenCodeBaselineMtime by rememberSaveable { mutableStateOf(0L) }
+    var setupOpenCodeBaselineCount by rememberSaveable { mutableIntStateOf(0) }
+
+    LaunchedEffect(showTerminalFromSetup, setupAuthWatchEngine) {
+        val watchEngine = setupAuthWatchEngine ?: return@LaunchedEffect
+        if (!showTerminalFromSetup) return@LaunchedEffect
+        while (showTerminalFromSetup && setupAuthWatchEngine == watchEngine) {
+            kotlinx.coroutines.delay(1200L)
+            val detected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                when (watchEngine) {
+                    com.androidworkspace.service.EngineType.CODEX.id -> {
+                        val mgr = com.androidworkspace.runtime.CodexAuthManager(context)
+                        val file = mgr.getAuthFile()
+                        val mtime = if (file.exists()) file.lastModified() else 0L
+                        mgr.hasCredentials() && mtime > setupCodexBaselineMtime
+                    }
+                    com.androidworkspace.service.EngineType.OPENCODE.id -> {
+                        val mgr = com.androidworkspace.runtime.OpenCodeAuthManager(context)
+                        val file = mgr.getAuthFile()
+                        val mtime = if (file.exists()) file.lastModified() else 0L
+                        val entries = mgr.listEntries()
+                        entries.isNotEmpty() && (mtime > setupOpenCodeBaselineMtime || entries.size > setupOpenCodeBaselineCount)
+                    }
+                    else -> false
+                }
+            }
+            if (detected) {
+                setupAuthWatchEngine = null
+                showTerminalFromSetup = false
+                setupViewModel.refreshExternalAuthStatus()
+            }
+        }
+    }
 
     if (!tosAccepted) {
         TosDialog(
@@ -237,24 +346,49 @@ fun AppRoot(
         )
     } else if (showTerminalFromSetup) {
         BackHandler {
+            setupAuthWatchEngine = null
             showTerminalFromSetup = false
         }
         RawTerminalScreen(
             viewModel = terminalViewModel,
             onBack = {
+                setupAuthWatchEngine = null
                 showTerminalFromSetup = false
             }
         )
-    } else if (!setupCompleted || !engineInstalled) {
-        // SetupScreen handles initial onboarding AND Thin-APK engine download if missing after upgrade
+    } else if (!setupCompleted || !anyEngineInstalled) {
+        // SetupScreen handles 4-step onboarding: Micro Linux -> Engine Select -> Auth -> Background Permission
         SetupScreen(
             viewModel = setupViewModel,
             onSetupComplete = {
-                engineInstalled = glibcManager.isEngineInstalled()
+                anyEngineInstalled = true
                 appSettings.setSetupCompleted(true)
+                settingsViewModel.refreshInstallStatus()
+                settingsViewModel.refreshOpenCodeStatus()
             },
             onOpenTerminal = {
+                setupAuthWatchEngine = null
                 terminalViewModel.switchSession(com.androidworkspace.ui.terminal.TerminalSessionType.AGY_CLI)
+                showTerminalFromSetup = true
+            },
+            onOpenAlpineCommand = { cmd ->
+                when (cmd) {
+                    com.androidworkspace.ui.terminal.AlpineQuickCommand.CODEX_LOGIN -> {
+                        val file = com.androidworkspace.runtime.CodexAuthManager(context).getAuthFile()
+                        setupCodexBaselineMtime = if (file.exists()) file.lastModified() else 0L
+                        setupAuthWatchEngine = com.androidworkspace.service.EngineType.CODEX.id
+                    }
+                    com.androidworkspace.ui.terminal.AlpineQuickCommand.OPENCODE_AUTH,
+                    com.androidworkspace.ui.terminal.AlpineQuickCommand.OPENCODE_AUTH_LOGIN -> {
+                        val mgr = com.androidworkspace.runtime.OpenCodeAuthManager(context)
+                        val file = mgr.getAuthFile()
+                        setupOpenCodeBaselineMtime = if (file.exists()) file.lastModified() else 0L
+                        setupOpenCodeBaselineCount = mgr.listEntries().size
+                        setupAuthWatchEngine = com.androidworkspace.service.EngineType.OPENCODE.id
+                    }
+                    else -> setupAuthWatchEngine = null
+                }
+                terminalViewModel.launchAlpineCommand(cmd)
                 showTerminalFromSetup = true
             }
         )
@@ -263,7 +397,8 @@ fun AppRoot(
             chatViewModel = chatViewModel,
             terminalViewModel = terminalViewModel,
             workspacesViewModel = workspacesViewModel,
-            settingsViewModel = settingsViewModel
+            settingsViewModel = settingsViewModel,
+            todoViewModel = todoViewModel
         )
     }
 }
@@ -273,10 +408,12 @@ fun MainAppScaffold(
     chatViewModel: ChatViewModel,
     terminalViewModel: TerminalViewModel,
     workspacesViewModel: WorkspacesViewModel,
-    settingsViewModel: SettingsViewModel
+    settingsViewModel: SettingsViewModel,
+    todoViewModel: TodoViewModel
 ) {
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(AppTab.CHAT.ordinal) }
-    val currentTab = AppTab.entries[selectedTabIndex]
+    val currentTab = AppTab.entries.getOrElse(selectedTabIndex) { AppTab.CHAT }
+    var showEngineHub by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
     val appSettings = remember { AppSettings.getInstance(context) }
@@ -303,7 +440,7 @@ fun MainAppScaffold(
     }
 
     // Hierarchical back handling: closes drawer first (on compact), or returns to Chat tab
-    BackHandler(enabled = (!isExpandedWidth && !isMediumWidth && drawerState.isOpen) || selectedTabIndex != AppTab.CHAT.ordinal) {
+    BackHandler(enabled = (!isExpandedWidth && !isMediumWidth && drawerState.isOpen) || (!showEngineHub && selectedTabIndex != AppTab.CHAT.ordinal)) {
         if (!isExpandedWidth && !isMediumWidth && drawerState.isOpen) {
             scope.launch { drawerState.close() }
         } else {
@@ -312,10 +449,86 @@ fun MainAppScaffold(
     }
 
     val liveVoiceState by chatViewModel.liveVoiceState.collectAsState()
+    var awaitingOpenCodeBrowserSignIn by rememberSaveable { mutableStateOf(false) }
+    var openCodeAuthBaselineMtime by rememberSaveable { mutableStateOf(0L) }
+    var openCodeAuthBaselineCount by rememberSaveable { mutableIntStateOf(0) }
+    var awaitingCodexBrowserSignIn by rememberSaveable { mutableStateOf(false) }
+    var codexAuthBaselineMtime by rememberSaveable { mutableStateOf(0L) }
+
+    val activityContext = LocalContext.current
+    LaunchedEffect(awaitingOpenCodeBrowserSignIn) {
+        if (awaitingOpenCodeBrowserSignIn) {
+            val authMgr = com.androidworkspace.runtime.OpenCodeAuthManager(activityContext)
+            val authFile = authMgr.getAuthFile()
+            while (awaitingOpenCodeBrowserSignIn) {
+                kotlinx.coroutines.delay(1200L)
+                val currentEntries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    authMgr.listEntries()
+                }
+                val currentMtime = if (authFile.exists()) authFile.lastModified() else 0L
+                val updated = currentEntries.isNotEmpty() && (
+                    currentMtime > openCodeAuthBaselineMtime ||
+                        currentEntries.size > openCodeAuthBaselineCount
+                    )
+                if (updated) {
+                    awaitingOpenCodeBrowserSignIn = false
+                    settingsViewModel.selectEngine(com.androidworkspace.service.EngineType.OPENCODE)
+                    settingsViewModel.refreshOpenCodeStatus()
+                    chatViewModel.showEngineSwitchPill("Switched to OpenCode")
+                    showEngineHub = false
+                    selectedTabIndex = AppTab.CHAT.ordinal
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(awaitingCodexBrowserSignIn) {
+        if (awaitingCodexBrowserSignIn) {
+            val codexAuthMgr = com.androidworkspace.runtime.CodexAuthManager(activityContext)
+            val authFile = codexAuthMgr.getAuthFile()
+            while (awaitingCodexBrowserSignIn) {
+                kotlinx.coroutines.delay(1200L)
+                val (hasCreds, mtime) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    codexAuthMgr.hasCredentials() to (if (authFile.exists()) authFile.lastModified() else 0L)
+                }
+                if (hasCreds && mtime > codexAuthBaselineMtime) {
+                    awaitingCodexBrowserSignIn = false
+                    settingsViewModel.selectEngine(com.androidworkspace.service.EngineType.CODEX)
+                    settingsViewModel.refreshOpenCodeStatus()
+                    chatViewModel.showEngineSwitchPill("Switched to Codex")
+                    showEngineHub = false
+                    selectedTabIndex = AppTab.CHAT.ordinal
+                }
+            }
+        }
+    }
+
+    val startOpenCodeBrowserSignIn = {
+        val authMgr = com.androidworkspace.runtime.OpenCodeAuthManager(activityContext)
+        val authFile = authMgr.getAuthFile()
+        openCodeAuthBaselineMtime = if (authFile.exists()) authFile.lastModified() else 0L
+        openCodeAuthBaselineCount = authMgr.listEntries().size
+        awaitingOpenCodeBrowserSignIn = true
+        showEngineHub = false
+        terminalViewModel.launchAlpineCommand(com.androidworkspace.ui.terminal.AlpineQuickCommand.OPENCODE_AUTH_LOGIN)
+        selectedTabIndex = AppTab.TERMINAL.ordinal
+    }
+
+    val startCodexBrowserSignIn = {
+        val codexAuthMgr = com.androidworkspace.runtime.CodexAuthManager(activityContext)
+        val authFile = codexAuthMgr.getAuthFile()
+        codexAuthBaselineMtime = if (authFile.exists()) authFile.lastModified() else 0L
+        awaitingCodexBrowserSignIn = true
+        showEngineHub = false
+        terminalViewModel.launchAlpineCommand(com.androidworkspace.ui.terminal.AlpineQuickCommand.CODEX_LOGIN)
+        selectedTabIndex = AppTab.TERMINAL.ordinal
+    }
+
     val pendingWidgetReq by com.androidworkspace.widget.WidgetDeepLinkRouter.pendingRequest.collectAsState()
 
     LaunchedEffect(pendingWidgetReq) {
         val req = pendingWidgetReq ?: return@LaunchedEffect
+        showEngineHub = false
         when (req) {
             com.androidworkspace.widget.WidgetRequest.OpenChat -> {
                 selectedTabIndex = AppTab.CHAT.ordinal
@@ -350,6 +563,12 @@ fun MainAppScaffold(
             com.androidworkspace.widget.WidgetRequest.OpenSetup -> {
                 selectedTabIndex = AppTab.SETTINGS.ordinal
             }
+            is com.androidworkspace.widget.WidgetRequest.OpenTodo -> {
+                selectedTabIndex = AppTab.TODO.ordinal
+                if (req.openNewSheet) {
+                    todoViewModel.requestOpenCreateSheet()
+                }
+            }
             is com.androidworkspace.widget.WidgetRequest.SwitchWorkspace -> {
                 selectedTabIndex = AppTab.CHAT.ordinal
                 if (appSettings.activeWorkspace.value != req.path) {
@@ -383,11 +602,16 @@ fun MainAppScaffold(
                         onCloseDrawer = {},
                         onNewChat = {
                             chatViewModel.startNewChat()
+                            showEngineHub = false
                             selectedTabIndex = AppTab.CHAT.ordinal
                         },
-                        onSelectTab = { tab -> selectedTabIndex = tab.ordinal },
+                        onSelectTab = { tab ->
+                            showEngineHub = false
+                            selectedTabIndex = tab.ordinal
+                        },
                         onResumeConversation = { convId ->
                             chatViewModel.resumeConversation(convId)
+                            showEngineHub = false
                             selectedTabIndex = AppTab.CHAT.ordinal
                         },
                         onOpenAbout = { showAboutDialog = true }
@@ -401,10 +625,19 @@ fun MainAppScaffold(
                 terminalViewModel = terminalViewModel,
                 workspacesViewModel = workspacesViewModel,
                 settingsViewModel = settingsViewModel,
+                todoViewModel = todoViewModel,
                 isDrawerOpen = false,
-                onSelectTab = { tab -> selectedTabIndex = tab.ordinal },
+                showEngineHub = showEngineHub,
+                onOpenEngineHub = { showEngineHub = true },
+                onCloseEngineHub = { showEngineHub = false },
+                onSelectTab = { tab ->
+                    showEngineHub = false
+                    selectedTabIndex = tab.ordinal
+                },
                 onOpenAbout = { showAboutDialog = true },
                 onOpenDrawer = null,
+                onStartCodexBrowserSignIn = startCodexBrowserSignIn,
+                onStartOpenCodeBrowserSignIn = startOpenCodeBrowserSignIn,
                 modifier = Modifier.consumeWindowInsets(
                     WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Start)
                 )
@@ -421,6 +654,7 @@ fun MainAppScaffold(
                     FloatingActionButton(
                         onClick = {
                             chatViewModel.startNewChat()
+                            showEngineHub = false
                             selectedTabIndex = AppTab.CHAT.ordinal
                         },
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -440,15 +674,26 @@ fun MainAppScaffold(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf(AppTab.CHAT, AppTab.WORKSPACES, AppTab.TERMINAL, AppTab.SETTINGS).forEach { tab ->
+                    val navTabs = listOf(
+                        AppTab.CHAT,
+                        AppTab.WORKSPACES,
+                        AppTab.TODO,
+                        AppTab.TERMINAL,
+                        AppTab.SETTINGS
+                    )
+                    navTabs.forEach { tab ->
                         NavigationRailItem(
-                            selected = currentTab == tab,
-                            onClick = { selectedTabIndex = tab.ordinal },
+                            selected = !showEngineHub && currentTab == tab,
+                            onClick = {
+                                showEngineHub = false
+                                selectedTabIndex = tab.ordinal
+                            },
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = {
                                 Text(
                                     text = tab.title,
-                                    maxLines = 1,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -479,10 +724,19 @@ fun MainAppScaffold(
                     terminalViewModel = terminalViewModel,
                     workspacesViewModel = workspacesViewModel,
                     settingsViewModel = settingsViewModel,
+                    todoViewModel = todoViewModel,
                     isDrawerOpen = false,
-                    onSelectTab = { tab -> selectedTabIndex = tab.ordinal },
+                    showEngineHub = showEngineHub,
+                    onOpenEngineHub = { showEngineHub = true },
+                    onCloseEngineHub = { showEngineHub = false },
+                    onSelectTab = { tab ->
+                        showEngineHub = false
+                        selectedTabIndex = tab.ordinal
+                    },
                     onOpenAbout = { showAboutDialog = true },
                     onOpenDrawer = null,
+                    onStartCodexBrowserSignIn = startCodexBrowserSignIn,
+                    onStartOpenCodeBrowserSignIn = startOpenCodeBrowserSignIn,
                     modifier = Modifier.consumeWindowInsets(
                         WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Start)
                     )
@@ -508,15 +762,18 @@ fun MainAppScaffold(
                         onCloseDrawer = { scope.launch { drawerState.close() } },
                         onNewChat = {
                             chatViewModel.startNewChat()
+                            showEngineHub = false
                             selectedTabIndex = AppTab.CHAT.ordinal
                             scope.launch { drawerState.close() }
                         },
                         onSelectTab = { tab ->
+                            showEngineHub = false
                             selectedTabIndex = tab.ordinal
                             scope.launch { drawerState.close() }
                         },
                         onResumeConversation = { convId ->
                             chatViewModel.resumeConversation(convId)
+                            showEngineHub = false
                             selectedTabIndex = AppTab.CHAT.ordinal
                             scope.launch { drawerState.close() }
                         },
@@ -534,9 +791,18 @@ fun MainAppScaffold(
                 terminalViewModel = terminalViewModel,
                 workspacesViewModel = workspacesViewModel,
                 settingsViewModel = settingsViewModel,
+                todoViewModel = todoViewModel,
                 isDrawerOpen = drawerState.isOpen,
-                onSelectTab = { tab -> selectedTabIndex = tab.ordinal },
+                showEngineHub = showEngineHub,
+                onOpenEngineHub = { showEngineHub = true },
+                onCloseEngineHub = { showEngineHub = false },
+                onSelectTab = { tab ->
+                    showEngineHub = false
+                    selectedTabIndex = tab.ordinal
+                },
                 onOpenAbout = { showAboutDialog = true },
+                onStartCodexBrowserSignIn = startCodexBrowserSignIn,
+                onStartOpenCodeBrowserSignIn = startOpenCodeBrowserSignIn,
                 onOpenDrawer = {
                     scope.launch { drawerState.open() }
                 }
@@ -548,10 +814,140 @@ fun MainAppScaffold(
             AboutDialog(onDismiss = { showAboutDialog = false })
         }
 
+        val overlayReducedMotion = LocalReducedMotion.current
+        val overlayFadeSpec = AgyMotion.effectsDefaultSpec<Float>(overlayReducedMotion)
+        val overlaySlideSpec = AgyMotion.spatialDefaultSpec<IntOffset>(overlayReducedMotion)
+
+        var pillBoundsSize by remember { mutableStateOf(IntSize.Zero) }
+        var pillSize by remember { mutableStateOf(IntSize.Zero) }
+        var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var pillOffsetX by remember { mutableFloatStateOf(0f) }
+        var pillOffsetY by remember { mutableFloatStateOf(0f) }
+        var isDraggingPill by remember { mutableStateOf(false) }
+
+        val minPillOffsetX = -(pillBoundsSize.width - pillSize.width).coerceAtLeast(0).toFloat()
+        val minPillOffsetY = -(pillBoundsSize.height - pillSize.height).coerceAtLeast(0).toFloat()
+        val currentMinOffsetX by rememberUpdatedState(minPillOffsetX)
+        val currentMinOffsetY by rememberUpdatedState(minPillOffsetY)
+
+        LaunchedEffect(liveVoiceState.isActive) {
+            if (!liveVoiceState.isActive) {
+                pillOffsetX = 0f
+                pillOffsetY = 0f
+            }
+        }
+        LaunchedEffect(minPillOffsetX, minPillOffsetY) {
+            pillOffsetX = pillOffsetX.coerceIn(minPillOffsetX, 0f)
+            pillOffsetY = pillOffsetY.coerceIn(minPillOffsetY, 0f)
+        }
+
+        val animatedPillOffsetX by animateFloatAsState(
+            targetValue = pillOffsetX,
+            animationSpec = if (isDraggingPill || overlayReducedMotion) snap() else AgyMotion.spatialFast(),
+            label = "floating_voice_pill_offset_x"
+        )
+        val animatedPillOffsetY by animateFloatAsState(
+            targetValue = pillOffsetY,
+            animationSpec = if (isDraggingPill || overlayReducedMotion) snap() else AgyMotion.spatialFast(),
+            label = "floating_voice_pill_offset_y"
+        )
+
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val currentIsRtl by rememberUpdatedState(isRtl)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    WindowInsets.systemBars
+                        .union(WindowInsets.displayCutout)
+                        .union(WindowInsets.ime)
+                )
+                .padding(16.dp)
+                .onSizeChanged { pillBoundsSize = it }
+        ) {
+            AnimatedVisibility(
+                visible = liveVoiceState.isActive && liveVoiceState.isMinimized && (showEngineHub || selectedTabIndex != AppTab.CHAT.ordinal),
+                enter = if (overlayReducedMotion) EnterTransition.None else {
+                    fadeIn(overlayFadeSpec) + slideInVertically(animationSpec = overlaySlideSpec) { it / 4 }
+                },
+                exit = if (overlayReducedMotion) ExitTransition.None else {
+                    fadeOut(overlayFadeSpec) + slideOutVertically(animationSpec = overlaySlideSpec) { it / 4 }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset {
+                        IntOffset(
+                            animatedPillOffsetX.roundToInt(),
+                            animatedPillOffsetY.roundToInt()
+                        )
+                    }
+            ) {
+                MinimizedVoiceFloatingPill(
+                    state = liveVoiceState,
+                    onExpand = { chatViewModel.expandLiveVoice() },
+                    onToggleMute = { chatViewModel.toggleLiveVoiceMute() },
+                    onEndSession = { chatViewModel.stopLiveVoice() },
+                    modifier = Modifier
+                        .onGloballyPositioned { pillCoords = it }
+                        .onSizeChanged { pillSize = it }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial
+                                )
+                                val startRootPos = pillCoords?.takeIf { it.isAttached }?.localToRoot(down.position) ?: down.position
+                                var lastRootPos = startRootPos
+                                var dragging = false
+                                val pointerId = down.id
+
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                        if (!change.pressed) {
+                                            if (dragging) {
+                                                change.consume()
+                                            }
+                                            break
+                                        }
+                                        val currentRootPos = pillCoords?.takeIf { it.isAttached }?.localToRoot(change.position) ?: change.position
+                                        if (!dragging) {
+                                            val dx = currentRootPos.x - startRootPos.x
+                                            val dy = currentRootPos.y - startRootPos.y
+                                            if (hypot(dx, dy) > viewConfiguration.touchSlop) {
+                                                dragging = true
+                                                isDraggingPill = true
+                                                lastRootPos = currentRootPos
+                                                change.consume()
+                                            }
+                                        } else {
+                                            val rawStepX = currentRootPos.x - lastRootPos.x
+                                            val stepX = if (currentIsRtl) -rawStepX else rawStepX
+                                            val stepY = currentRootPos.y - lastRootPos.y
+                                            lastRootPos = currentRootPos
+                                            pillOffsetX = (pillOffsetX + stepX).coerceIn(currentMinOffsetX, 0f)
+                                            pillOffsetY = (pillOffsetY + stepY).coerceIn(currentMinOffsetY, 0f)
+                                            change.consume()
+                                        }
+                                    }
+                                } finally {
+                                    isDraggingPill = false
+                                }
+                            }
+                        }
+                )
+            }
+        }
+
         AnimatedVisibility(
-            visible = liveVoiceState.isActive,
-            enter = fadeIn() + slideInVertically { it / 12 },
-            exit = fadeOut() + slideOutVertically { it / 12 }
+            visible = liveVoiceState.isActive && !liveVoiceState.isMinimized,
+            enter = if (overlayReducedMotion) EnterTransition.None else {
+                fadeIn(overlayFadeSpec) + slideInVertically(animationSpec = overlaySlideSpec) { it / 12 }
+            },
+            exit = if (overlayReducedMotion) ExitTransition.None else {
+                fadeOut(overlayFadeSpec) + slideOutVertically(animationSpec = overlaySlideSpec) { it / 12 }
+            }
         ) {
             LiveVoiceOverlay(
                 state = liveVoiceState,
@@ -561,6 +957,7 @@ fun MainAppScaffold(
                 onToggleHandsFreeDuplex = { chatViewModel.toggleLiveVoiceHandsFree() },
                 onToggleNarrateTools = { chatViewModel.toggleLiveVoiceNarrateTools() },
                 onRetryStart = { chatViewModel.requestOpenLiveVoice() },
+                onMinimize = { chatViewModel.minimizeLiveVoice() },
                 onEndSession = { chatViewModel.stopLiveVoice() }
             )
         }
@@ -587,17 +984,22 @@ private fun ColumnScope.DrawerContentBody(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
             com.androidworkspace.ui.theme.AntigravityLogo(
                 size = 36.dp,
-                contentDescription = "Android Workspace Logo"
+                contentDescription = null
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = "Android Workspace",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -617,8 +1019,9 @@ private fun ColumnScope.DrawerContentBody(
         onClick = onNewChat,
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(28.dp)
+        shape = CircleShape
     ) {
         Icon(
             imageVector = Icons.Default.Add,
@@ -632,10 +1035,7 @@ private fun ColumnScope.DrawerContentBody(
         )
     }
 
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(horizontal = 16.dp)
-    )
+    Spacer(modifier = Modifier.height(6.dp))
 
     // Navigation destinations
     Column(
@@ -662,11 +1062,18 @@ private fun ColumnScope.DrawerContentBody(
             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        listOf(AppTab.CHAT, AppTab.WORKSPACES, AppTab.TERMINAL, AppTab.SETTINGS).forEach { tab ->
+        val drawerTabs = listOf(
+            AppTab.CHAT,
+            AppTab.WORKSPACES,
+            AppTab.TODO,
+            AppTab.TERMINAL,
+            AppTab.SETTINGS
+        )
+        drawerTabs.forEach { tab ->
             NavigationDrawerItem(
                 icon = { Icon(tab.icon, contentDescription = null) },
                 label = { Text(tab.title, style = MaterialTheme.typography.labelLarge) },
-                shape = RoundedCornerShape(28.dp),
+                shape = CircleShape,
                 selected = currentTab == tab,
                 onClick = { onSelectTab(tab) },
                 colors = drawerItemColors
@@ -674,10 +1081,7 @@ private fun ColumnScope.DrawerContentBody(
         }
     }
 
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-    )
+    Spacer(modifier = Modifier.height(8.dp))
 
     // Recent Chats Section
     Row(
@@ -774,7 +1178,7 @@ private fun ColumnScope.DrawerContentBody(
                                     text = conv.relativeTime,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isActiveConv) {
-                                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                        MaterialTheme.colorScheme.onSecondaryContainer
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     }
@@ -784,22 +1188,19 @@ private fun ColumnScope.DrawerContentBody(
                     },
                     selected = isActiveConv,
                     onClick = { onResumeConversation(conv.id) },
-                    shape = RoundedCornerShape(28.dp),
+                    shape = CircleShape,
                     colors = recentItemColors
                 )
             }
         }
     }
 
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-    )
+    Spacer(modifier = Modifier.height(6.dp))
 
     NavigationDrawerItem(
         icon = { Icon(Icons.Default.Info, contentDescription = null) },
         label = { Text("About", style = MaterialTheme.typography.labelLarge) },
-        shape = RoundedCornerShape(28.dp),
+        shape = CircleShape,
         selected = false,
         onClick = onOpenAbout,
         colors = NavigationDrawerItemDefaults.colors(
@@ -818,14 +1219,33 @@ private fun MainTabContent(
     terminalViewModel: TerminalViewModel,
     workspacesViewModel: WorkspacesViewModel,
     settingsViewModel: SettingsViewModel,
+    todoViewModel: TodoViewModel,
     isDrawerOpen: Boolean,
+    showEngineHub: Boolean,
+    onOpenEngineHub: () -> Unit,
+    onCloseEngineHub: () -> Unit,
     onSelectTab: (AppTab) -> Unit,
     onOpenAbout: () -> Unit,
+    onStartOpenCodeBrowserSignIn: () -> Unit = {},
+    onStartCodexBrowserSignIn: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
+        val openCodeLoginRequested by chatViewModel.openCodeLoginRequested.collectAsState()
+        val codexLoginRequested by chatViewModel.codexLoginRequested.collectAsState()
+        val engineSwitchState by chatViewModel.engineSwitchState.collectAsState()
+        LaunchedEffect(openCodeLoginRequested, codexLoginRequested) {
+            if (openCodeLoginRequested || codexLoginRequested) {
+                onOpenEngineHub()
+            }
+        }
+        BackHandler(enabled = showEngineHub && !isDrawerOpen) {
+            onCloseEngineHub()
+        }
         val reducedMotion = LocalReducedMotion.current
+        val tabSpatialSpec = AgyMotion.spatialDefaultSpec<IntOffset>(reducedMotion)
+        val tabEffectsSpec = AgyMotion.effectsDefaultSpec<Float>(reducedMotion)
         AnimatedContent(
             targetState = currentTab,
             transitionSpec = {
@@ -835,12 +1255,12 @@ private fun MainTabContent(
                     val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
                     (slideInHorizontally(
                         initialOffsetX = { fullWidth -> (fullWidth * 0.25f * direction).toInt() },
-                        animationSpec = spring(stiffness = 500f)
-                    ) + fadeIn(animationSpec = spring(stiffness = 500f))) togetherWith
+                        animationSpec = tabSpatialSpec
+                    ) + fadeIn(animationSpec = tabEffectsSpec)) togetherWith
                     (slideOutHorizontally(
                         targetOffsetX = { fullWidth -> (-fullWidth * 0.25f * direction).toInt() },
-                        animationSpec = spring(stiffness = 500f)
-                    ) + fadeOut(animationSpec = spring(stiffness = 500f)))
+                        animationSpec = tabSpatialSpec
+                    ) + fadeOut(animationSpec = tabEffectsSpec))
                 }
             },
             label = "tab_transition"
@@ -850,13 +1270,40 @@ private fun MainTabContent(
                     ChatScreen(
                         viewModel = chatViewModel,
                         onSwitchToTerminal = { onSelectTab(AppTab.TERMINAL) },
-                        onOpenDrawer = onOpenDrawer
+                        onOpenDrawer = onOpenDrawer,
+                        onMarkTodoDone = { todoId -> todoViewModel.markDone(todoId) },
+                        onOpenEngineHub = onOpenEngineHub
                     )
                 }
                 AppTab.TERMINAL -> {
                     RawTerminalScreen(
                         viewModel = terminalViewModel,
-                        onOpenDrawer = onOpenDrawer
+                        onOpenDrawer = onOpenDrawer,
+                        onSaveErrorToTodo = { title, notes ->
+                            todoViewModel.addTodo(
+                                title = title,
+                                notes = notes,
+                                priority = TodoPriority.HIGH,
+                                category = TodoCategory.BUGFIX,
+                                workspacePath = todoViewModel.activeWorkspace.value
+                            )
+                        }
+                    )
+                }
+                AppTab.TODO -> {
+                    TodoScreen(
+                        todoViewModel = todoViewModel,
+                        isDrawerOpen = isDrawerOpen,
+                        onOpenDrawer = { onOpenDrawer?.invoke() },
+                        onExecuteWithAi = { item ->
+                            val prompt = TodoAiParsers.formatTodoExecutionPrompt(item)
+                            chatViewModel.executeTodoPrompt(
+                                todoId = item.id,
+                                todoTitle = item.title,
+                                prompt = prompt
+                            )
+                            onSelectTab(AppTab.CHAT)
+                        }
                     )
                 }
                 AppTab.WORKSPACES -> {
@@ -890,11 +1337,62 @@ private fun MainTabContent(
                             onSelectTab(AppTab.CHAT)
                         },
                         onOpenAbout = onOpenAbout,
+                        onOpenAlpineCommand = { cmd ->
+                            terminalViewModel.launchAlpineCommand(cmd)
+                            onSelectTab(AppTab.TERMINAL)
+                        },
                         isDrawerOpen = isDrawerOpen,
-                        onOpenDrawer = onOpenDrawer
+                        onOpenDrawer = onOpenDrawer,
+                        onOpenEngineHub = onOpenEngineHub
                     )
                 }
             }
         }
+
+        AnimatedVisibility(
+            visible = showEngineHub,
+            enter = if (reducedMotion) EnterTransition.None else {
+                slideInHorizontally(
+                    initialOffsetX = { fullWidth -> fullWidth / 4 },
+                    animationSpec = tabSpatialSpec
+                ) + fadeIn(animationSpec = tabEffectsSpec)
+            },
+            exit = if (reducedMotion) ExitTransition.None else {
+                slideOutHorizontally(
+                    targetOffsetX = { fullWidth -> fullWidth / 4 },
+                    animationSpec = tabSpatialSpec
+                ) + fadeOut(animationSpec = tabEffectsSpec)
+            }
+        ) {
+            MultiEngineScreen(
+                settingsViewModel = settingsViewModel,
+                isDrawerOpen = isDrawerOpen,
+                onBack = onCloseEngineHub,
+                onOpenAgyaAuth = {
+                    settingsViewModel.selectEngine(com.androidworkspace.service.EngineType.AGY)
+                    chatViewModel.triggerGoogleAuth()
+                    onCloseEngineHub()
+                    onSelectTab(AppTab.CHAT)
+                },
+                onOpenAlpineCommand = { cmd ->
+                    onCloseEngineHub()
+                    terminalViewModel.launchAlpineCommand(cmd)
+                    onSelectTab(AppTab.TERMINAL)
+                },
+                openOpenCodeLogin = openCodeLoginRequested,
+                onOpenCodeLoginHandled = { chatViewModel.consumeOpenCodeLoginRequest() },
+                openCodexLogin = codexLoginRequested,
+                onOpenCodexLoginHandled = { chatViewModel.consumeCodexLoginRequest() },
+                onSwitchToChatWithPill = { pillMsg ->
+                    chatViewModel.showEngineSwitchPill(pillMsg)
+                    onCloseEngineHub()
+                    onSelectTab(AppTab.CHAT)
+                },
+                onStartOpenCodeBrowserSignIn = onStartOpenCodeBrowserSignIn,
+                onStartCodexBrowserSignIn = onStartCodexBrowserSignIn
+            )
+        }
+
+        EngineSwitchingOverlay(switchState = engineSwitchState)
     }
 }

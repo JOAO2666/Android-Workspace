@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import com.androidworkspace.runtime.AlpineInstallState
+import com.androidworkspace.ui.terminal.AlpineQuickCommand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -109,6 +112,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.androidworkspace.service.EngineType
 import com.androidworkspace.ui.theme.LocalIsDarkTheme
 import com.androidworkspace.ui.theme.onSemanticSuccessContainerColor
 import com.androidworkspace.ui.theme.semanticSuccessColor
@@ -124,7 +128,11 @@ fun SettingsScreen(
     isDrawerOpen: Boolean = false,
     onOpenDrawer: (() -> Unit)? = null,
     onOpenAuth: () -> Unit = {},
-    onOpenAbout: () -> Unit = {}
+    onOpenAbout: () -> Unit = {},
+    onOpenAlpineCommand: (AlpineQuickCommand) -> Unit = {},
+    openOpenCodeLogin: Boolean = false,
+    onOpenCodeLoginHandled: () -> Unit = {},
+    onOpenEngineHub: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val permissionMode by settingsViewModel.permissionMode.collectAsState()
@@ -136,6 +144,7 @@ fun SettingsScreen(
     val showThinking by settingsViewModel.showThinking.collectAsState()
     val terminalFontSizeSp by settingsViewModel.terminalFontSizeSp.collectAsState()
     val themeMode by settingsViewModel.themeMode.collectAsState()
+    val themePalette by settingsViewModel.themePalette.collectAsState()
     val voiceAutoReadAloud by settingsViewModel.voiceAutoReadAloud.collectAsState()
     val voiceNarrateToolSteps by settingsViewModel.voiceNarrateToolSteps.collectAsState()
     val voiceTtsSpeechRate by settingsViewModel.voiceTtsSpeechRate.collectAsState()
@@ -155,6 +164,11 @@ fun SettingsScreen(
     val isAlpineInstalled by settingsViewModel.isAlpineInstalled.collectAsState()
     val isBatteryOptimizationIgnored by settingsViewModel.isBatteryOptimizationIgnored.collectAsState()
     val isMaintenanceInProgress by settingsViewModel.isMaintenanceInProgress.collectAsState()
+    val selectedEngine by settingsViewModel.selectedEngine.collectAsState()
+    val openCodeModel by settingsViewModel.openCodeModel.collectAsState()
+    val openCodeInstallState by settingsViewModel.openCodeInstallState.collectAsState()
+    val openCodeAuthEntries by settingsViewModel.openCodeAuthEntries.collectAsState()
+    val codexAuthPreview by settingsViewModel.codexAuthPreview.collectAsState()
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
@@ -162,6 +176,7 @@ fun SettingsScreen(
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 settingsViewModel.refreshBatteryOptimizationStatus()
                 settingsViewModel.refreshAuthStatus()
+                settingsViewModel.refreshOpenCodeStatus()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -175,6 +190,7 @@ fun SettingsScreen(
         settingsViewModel.refreshBatteryOptimizationStatus()
         settingsViewModel.refreshStorageInfo()
         settingsViewModel.refreshAuthStatus()
+        settingsViewModel.refreshOpenCodeStatus()
     }
 
     var showLicensesSheet by rememberSaveable { mutableStateOf(false) }
@@ -185,12 +201,55 @@ fun SettingsScreen(
     var showClearCacheConfirmDialog by rememberSaveable { mutableStateOf(false) }
     var showAlpineResetDialog by rememberSaveable { mutableStateOf(false) }
     var showDiagnosticsScreen by rememberSaveable { mutableStateOf(false) }
+    var showOpenCodeLoginScreen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(openOpenCodeLogin) {
+        if (openOpenCodeLogin) {
+            showOpenCodeLoginScreen = true
+            onOpenCodeLoginHandled()
+        }
+    }
 
     if (showDiagnosticsScreen) {
         BackHandler(enabled = !isDrawerOpen) { showDiagnosticsScreen = false }
         DiagnosticsScreen(
             modifier = modifier,
             onBack = { showDiagnosticsScreen = false }
+        )
+        return
+    }
+
+    if (showOpenCodeLoginScreen) {
+        BackHandler(enabled = !isDrawerOpen) { showOpenCodeLoginScreen = false }
+        OpenCodeLoginScreen(
+            openCodeInstallState = openCodeInstallState,
+            authEntries = openCodeAuthEntries,
+            openCodeModel = openCodeModel,
+            onBack = { showOpenCodeLoginScreen = false },
+            onRefresh = { settingsViewModel.refreshOpenCodeStatus() },
+            onInstallOpenCode = { settingsViewModel.installOpenCode() },
+            onContinueAsGuest = {
+                showOpenCodeLoginScreen = false
+                settingsViewModel.selectEngine(EngineType.OPENCODE)
+            },
+            onSaveApiKey = { providerId, apiKey, onResult ->
+                settingsViewModel.saveOpenCodeApiKey(providerId, apiKey, onResult)
+            },
+            onRemoveProvider = { providerId, onResult ->
+                settingsViewModel.removeOpenCodeProvider(providerId, onResult)
+            },
+            onClearAllProviders = { onResult ->
+                settingsViewModel.clearAllOpenCodeProviders(onResult)
+            },
+            onBrowserAuthSuccess = {
+                showOpenCodeLoginScreen = false
+                settingsViewModel.selectEngine(EngineType.OPENCODE)
+            },
+            onOpenTerminalAuth = {
+                showOpenCodeLoginScreen = false
+                onOpenAlpineCommand(AlpineQuickCommand.OPENCODE_AUTH)
+            },
+            modifier = modifier
         )
         return
     }
@@ -235,12 +294,17 @@ fun SettingsScreen(
             )
         }
     ) { innerPadding ->
+        val settingsLayoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
                 .verticalScroll(scrollState)
-                .padding(16.dp),
+                .padding(
+                    start = innerPadding.calculateStartPadding(settingsLayoutDir) + 16.dp,
+                    end = innerPadding.calculateEndPadding(settingsLayoutDir) + 16.dp,
+                    top = innerPadding.calculateTopPadding() + 16.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 28.dp
+                ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Section 0: Account & Authentication
@@ -258,14 +322,21 @@ fun SettingsScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val isOpenCodeActive = selectedEngine == EngineType.OPENCODE
+                    val isCodexActive = selectedEngine == EngineType.CODEX
+                    val isSignedInForActiveEngine = when (selectedEngine) {
+                        EngineType.OPENCODE -> openCodeAuthEntries.isNotEmpty()
+                        EngineType.CODEX -> !codexAuthPreview.isNullOrBlank()
+                        EngineType.AGY -> hasGoogleCredentials
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
-                            imageVector = if (hasGoogleCredentials) Icons.Default.CheckCircle else Icons.Default.Lock,
+                            imageVector = if (isSignedInForActiveEngine) Icons.Default.CheckCircle else Icons.Default.Lock,
                             contentDescription = null,
-                            tint = if (hasGoogleCredentials) {
+                            tint = if (isSignedInForActiveEngine) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -273,16 +344,25 @@ fun SettingsScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (hasGoogleCredentials) "Signed in" else "Not signed in",
+                                text = if (isSignedInForActiveEngine) "Signed in" else "Not signed in",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (hasGoogleCredentials) {
-                                    "Google credentials are saved on this device"
-                                } else {
-                                    "Sign in with your Google account to authenticate the CLI"
+                                text = when {
+                                    isOpenCodeActive && openCodeAuthEntries.isNotEmpty() ->
+                                        "${openCodeAuthEntries.size} OpenCode provider${if (openCodeAuthEntries.size == 1) "" else "s"} connected"
+                                    isOpenCodeActive ->
+                                        "Connect an AI provider to authenticate OpenCode"
+                                    isCodexActive && !codexAuthPreview.isNullOrBlank() ->
+                                        "Codex connected ($codexAuthPreview)"
+                                    isCodexActive ->
+                                        "Configure your Codex sign-in or API key in the Engine Hub"
+                                    hasGoogleCredentials ->
+                                        "Google credentials are saved on this device"
+                                    else ->
+                                        "Sign in with your Google account to authenticate the CLI"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -291,13 +371,23 @@ fun SettingsScreen(
                     }
 
                     FilledTonalButton(
-                        onClick = onOpenAuth,
+                        onClick = {
+                            when {
+                                isOpenCodeActive -> showOpenCodeLoginScreen = true
+                                isCodexActive -> onOpenEngineHub()
+                                else -> onOpenAuth()
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
                         Text(
-                            text = "Sign In / Re-authenticate",
+                            text = when {
+                                isOpenCodeActive -> "Manage OpenCode Sign In"
+                                isCodexActive -> "Manage Codex in Engine Hub"
+                                else -> "Sign In / Re-authenticate"
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -360,6 +450,75 @@ fun SettingsScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text(
+                        text = "Color Palette",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Soft, light-pale Material 3 palettes",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        com.androidworkspace.ui.theme.AppThemePalette.entries.forEach { palette ->
+                            val isSelected = themePalette == palette.id
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        onClick = { settingsViewModel.setThemePalette(palette.id) }
+                                    )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .background(palette.swatchColor, CircleShape)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = palette.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = palette.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = null
+                                    )
+                                }
                             }
                         }
                     }
@@ -1022,10 +1181,12 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(8.dp)
                                     )
                                 }
-                                Button(
+                                FilledTonalButton(
                                     onClick = { settingsViewModel.installAlpine() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = "Retry", modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -1033,10 +1194,12 @@ fun SettingsScreen(
                                 }
                             }
                             else -> {
-                                Button(
+                                FilledTonalButton(
                                     onClick = { settingsViewModel.installAlpine() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Icon(Icons.Default.CloudDownload, contentDescription = "Download", modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -1204,10 +1367,12 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Button(
+                    FilledTonalButton(
                         onClick = { settingsViewModel.requestIgnoreBatteryOptimization(context) },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
                         Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1242,7 +1407,7 @@ fun SettingsScreen(
                         },
                         supportingContent = {
                             Text(
-                                text = "Add, toggle, remove, and OAuth sign-in to MCP servers",
+                                text = "Configure MCP servers for Antigravity, OpenCode, and Codex",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1280,7 +1445,7 @@ fun SettingsScreen(
                         },
                         supportingContent = {
                             Text(
-                                text = "Install, enable, disable, and uninstall CLI plugins",
+                                text = "Antigravity CLI plugins & marketplaces",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1318,7 +1483,7 @@ fun SettingsScreen(
                         },
                         supportingContent = {
                             Text(
-                                text = "View and edit GEMINI.md, rules, skills, and hooks.json",
+                                text = "Shared Skills & AGENTS.md, plus Antigravity Rules & Hooks",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1433,8 +1598,10 @@ fun SettingsScreen(
                                                     }
                                                 }
                                             },
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
                                         ) {
                                             Icon(Icons.Default.CloudDownload, contentDescription = "Download", modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -1445,8 +1612,10 @@ fun SettingsScreen(
                                             onClick = {
                                                 settingsViewModel.openUpdateInBrowser()
                                             },
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
                                         ) {
                                             Icon(Icons.Default.Code, contentDescription = "GitHub", modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -1520,11 +1689,13 @@ fun SettingsScreen(
                             }
                         },
                         enabled = !isCheckingUpdate && !isDownloadingUpdate,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
                         if (isCheckingUpdate) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            com.androidworkspace.ui.components.LoadingMorphIndicator(size = 16.dp, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Checking official updater...", style = MaterialTheme.typography.labelMedium)
                         } else {
@@ -1569,8 +1740,10 @@ fun SettingsScreen(
                         FilledTonalButton(
                             onClick = { showClearCacheConfirmDialog = true },
                             enabled = !isMaintenanceInProgress,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
                         ) {
                             Icon(Icons.Default.CleaningServices, contentDescription = "Clear Cache", modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1580,12 +1753,14 @@ fun SettingsScreen(
                         FilledTonalButton(
                             onClick = { showResetConfirmDialog = true },
                             enabled = !isMaintenanceInProgress,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
                         ) {
                             Icon(Icons.Default.DeleteForever, contentDescription = "Reset All", modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1610,7 +1785,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SystemInfoRow(label = "Application Version", value = "Agya v${com.androidworkspace.BuildConfig.VERSION_NAME}")
+                    SystemInfoRow(label = "Application Version", value = "Android Workspace v${com.androidworkspace.BuildConfig.VERSION_NAME}")
                     SystemInfoRow(label = "Dynamic Linker", value = "glibc 2.39-4 (ARM64)")
                     SystemInfoRow(label = "Terminal Emulator", value = "Termux PTY Engine")
                     SystemInfoRow(label = "Linux Environment", value = if (isAlpineInstalled) "Alpine Linux v3.21 (PRoot)" else "Host / Not Installed")

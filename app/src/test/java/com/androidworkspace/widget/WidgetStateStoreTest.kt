@@ -1,5 +1,7 @@
 package com.androidworkspace.widget
 
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import com.androidworkspace.model.TokenUsage
 import com.androidworkspace.runtime.QuotaGroup
 import com.androidworkspace.runtime.QuotaInfo
@@ -155,5 +157,73 @@ class WidgetStateStoreTest {
             WidgetRefreshState.IDLE,
             WidgetStateStore.reconcileStaleRefreshState(futureTimestamp, nowMs = 100_000L).refreshState
         )
+    }
+
+    @Test
+    fun `formatWidgetHeroCount formats millions with two decimals when non-zero`() {
+        assertEquals("0", formatWidgetHeroCount(-5L))
+        assertEquals("850", formatWidgetHeroCount(850L))
+        assertEquals("12.4k", formatWidgetHeroCount(12_400L))
+        assertEquals("1.48M", formatWidgetHeroCount(1_480_000L))
+        assertEquals("1.0M", formatWidgetHeroCount(1_000_000L))
+        assertEquals("1.25B", formatWidgetHeroCount(1_250_000_000L))
+    }
+
+    @Test
+    fun `formatWidgetResetLabel formats hours minutes and days cleanly`() {
+        val now = 1_000_000_000L
+        assertEquals("", formatWidgetResetLabel(0L, now))
+        assertEquals("soon", formatWidgetResetLabel(now - 100L, now))
+        assertEquals("18m", formatWidgetResetLabel(now + 18 * 60_000L, now))
+        assertEquals("2h 14m", formatWidgetResetLabel(now + (2 * 60 + 14) * 60_000L, now))
+        assertEquals("4d left", formatWidgetResetLabel(now + 4L * 24 * 3_600_000L, now))
+    }
+
+    @Test
+    fun `classifyWidgetLayoutTier maps 2x2 3x2 and 4x2 widths accurately`() {
+        assertEquals(WidgetLayoutTier.COMPACT_2X2, classifyWidgetLayoutTier(DpSize(110.dp, 110.dp)))
+        assertEquals(WidgetLayoutTier.COMPACT_2X2, classifyWidgetLayoutTier(DpSize(172.dp, 150.dp)))
+        assertEquals(WidgetLayoutTier.MEDIUM_3X2, classifyWidgetLayoutTier(DpSize(190.dp, 110.dp)))
+        assertEquals(WidgetLayoutTier.MEDIUM_3X2, classifyWidgetLayoutTier(DpSize(265.dp, 150.dp)))
+        assertEquals(WidgetLayoutTier.EXTENDED_4X2, classifyWidgetLayoutTier(DpSize(272.dp, 110.dp)))
+        assertEquals(WidgetLayoutTier.EXTENDED_4X2, classifyWidgetLayoutTier(DpSize(340.dp, 155.dp)))
+    }
+
+    @Test
+    fun `resolveCompact2x2Spec ensures weekly ring is larger than 5h ring across all 2x2 sizes`() {
+        val compact = resolveCompact2x2Spec(DpSize(110.dp, 110.dp), "131.6k")
+        val medium = resolveCompact2x2Spec(DpSize(128.dp, 120.dp), "131.6k")
+        val standard = resolveCompact2x2Spec(DpSize(148.dp, 140.dp), "1.48M")
+
+        assertTrue(compact.weeklyRingSize > compact.fiveHourRingSize)
+        assertTrue(medium.weeklyRingSize > medium.fiveHourRingSize)
+        assertTrue(standard.weeklyRingSize > standard.fiveHourRingSize)
+        assertTrue(standard.weeklyRingSize > medium.weeklyRingSize)
+        assertTrue(medium.weeklyRingSize > compact.weeklyRingSize)
+        assertTrue(standard.resetFontSp > standard.labelFontSp)
+    }
+
+    @Test
+    fun `computeDonutArcAngles handles empty, partial, and full fractions cleanly`() {
+        assertEquals(0f, computeDonutArcAngles(0f, strokePx = 40f, radiusPx = 54f).second)
+        assertEquals(360f, computeDonutArcAngles(1f, strokePx = 40f, radiusPx = 54f).second)
+
+        val (tinyStart, tinySweep) = computeDonutArcAngles(0.05f, strokePx = 40f, radiusPx = 54f)
+        assertEquals(-90f, tinyStart, 0.05f)
+        assertEquals(18f, tinySweep, 0.05f)
+
+        val (halfStart, halfSweep) = computeDonutArcAngles(0.5f, strokePx = 40f, radiusPx = 54f)
+        assertEquals(-90f, halfStart, 0.05f)
+        assertEquals(180f, halfSweep, 0.05f)
+
+        val (roundHalfStart, roundHalfSweep) = computeDonutArcAngles(
+            fraction = 0.5f,
+            strokePx = 40f,
+            radiusPx = 54f,
+            roundCaps = true
+        )
+        val capDeg = (20f / 54f) * (180f / kotlin.math.PI.toFloat())
+        assertEquals(-90f + capDeg, roundHalfStart, 0.05f)
+        assertEquals(180f - 2f * capDeg, roundHalfSweep, 0.05f)
     }
 }

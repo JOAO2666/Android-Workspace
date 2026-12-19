@@ -171,7 +171,9 @@ object FileOpener {
             }
 
             val wsStr = wsCanonical.absolutePath
-            if (SYSTEM_ROOT_PREFIXES.any { wsStr == it || wsStr.startsWith("$it/") }) {
+            if (wsStr == "/" || wsStr == "/data" || wsStr == "/storage" || wsStr == "/storage/emulated" ||
+                SYSTEM_ROOT_PREFIXES.any { wsStr == it || wsStr.startsWith("$it/") }
+            ) {
                 return null
             }
 
@@ -554,6 +556,15 @@ object FileOpener {
      * Opens a web or mailto URL in the system browser or default handler.
      */
     fun openUrl(context: Context, url: String) {
+        val showToast: (String) -> Unit = { msg ->
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            } else {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         val trimmed = url.trim()
         val lower = trimmed.lowercase(Locale.ROOT)
         val hasAllowedPrefix = lower.startsWith("http://") ||
@@ -561,7 +572,7 @@ object FileOpener {
             lower.startsWith("mailto:")
         if (!hasAllowedPrefix) {
             Log.w(TAG, "Rejected unsupported URL scheme: $url")
-            Toast.makeText(context, "Unsupported link scheme", Toast.LENGTH_SHORT).show()
+            showToast("Unsupported link scheme")
             return
         }
 
@@ -570,17 +581,17 @@ object FileOpener {
             val parsedScheme = uri.scheme?.lowercase(Locale.ROOT)
             if (parsedScheme !in setOf("http", "https", "mailto")) {
                 Log.w(TAG, "Rejected parsed URL scheme: $parsedScheme")
-                Toast.makeText(context, "Unsupported link scheme", Toast.LENGTH_SHORT).show()
+                showToast("Unsupported link scheme")
                 return
             }
             if ((parsedScheme == "http" || parsedScheme == "https") && uri.host.isNullOrBlank()) {
                 Log.w(TAG, "Rejected web URL missing host: $trimmed")
-                Toast.makeText(context, "Invalid web link", Toast.LENGTH_SHORT).show()
+                showToast("Invalid web link")
                 return
             }
             if (parsedScheme == "mailto" && uri.schemeSpecificPart.isNullOrBlank()) {
                 Log.w(TAG, "Rejected empty mailto URL: $trimmed")
-                Toast.makeText(context, "Invalid email link", Toast.LENGTH_SHORT).show()
+                showToast("Invalid email link")
                 return
             }
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
@@ -588,9 +599,9 @@ object FileOpener {
             }
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(context, "No app available to open link", Toast.LENGTH_SHORT).show()
+            showToast("No app available to open link")
         } catch (e: Exception) {
-            Toast.makeText(context, "Could not open link: ${e.message}", Toast.LENGTH_SHORT).show()
+            showToast("Could not open link: ${e.message}")
         }
     }
 }

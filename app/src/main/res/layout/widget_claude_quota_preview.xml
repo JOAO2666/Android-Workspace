@@ -6,325 +6,220 @@
     android:orientation="vertical"
     android:padding="12dp">
 
-    <!-- Header: Brand squircle + M3 title + Tonal refresh pill -->
+    <!-- Header Row: AW Logo + Title + Circular Refresh Button -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="14dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_aw_preview" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="@font/product_sans_bold"
+            android:maxLines="1"
+            android:text="Claude / GPT"
+            android:textColor="@color/widget_preview_on_surface"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
         <FrameLayout
             android:layout_width="28dp"
             android:layout_height="28dp"
-            android:background="@drawable/bg_widget_brand_squircle">
+            android:background="@drawable/bg_widget_preview_pill">
 
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_agya_logo" />
-        </FrameLayout>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:gravity="center_vertical">
-
-            <FrameLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_widget_title_shadow_box"
-                android:paddingHorizontal="9dp"
-                android:paddingVertical="4dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:fontFamily="@font/product_sans_bold"
-                    android:maxLines="1"
-                    android:text="Claude / GPT"
-                    android:textColor="@color/widget_preview_on_surface"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-            </FrameLayout>
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_widget_preview_pill"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="5dp">
-
-            <ImageView
-                android:layout_width="13dp"
-                android:layout_height="13dp"
-                android:contentDescription="@null"
                 android:src="@drawable/ic_widget_refresh_preview" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Main Split Row: Daily Tokens Tonal Hero + 5h/Weekly Wavy Cards -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="108dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_widget_preview_tonal_card"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:text="Refresh"
-                android:textColor="@color/widget_preview_on_surface_variant"
-                android:textSize="11sp"
+                android:fontFamily="@font/product_sans_bold"
+                android:maxLines="1"
+                android:text="1.48M"
+                android:textColor="@color/widget_preview_on_hero"
+                android:textSize="26sp"
                 android:textStyle="bold" />
-        </LinearLayout>
-    </LinearLayout>
 
-    <!-- Two-pane M3 body -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <!-- Left Pane: 5h & Weekly M3 linear progress bars -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/bg_widget_preview_card"
-            android:orientation="vertical"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="5h"
-                    android:textColor="@color/widget_preview_on_surface_variant"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:text="76%"
-                    android:textColor="@color/widget_preview_on_surface"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="3h40m"
-                    android:textColor="@color/widget_preview_on_surface_variant"
-                    android:textSize="10sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="8dp"
-                android:layout_marginTop="3dp"
-                android:contentDescription="@null"
-                android:scaleType="fitXY"
-                android:src="@drawable/ic_widget_bar_preview_5h" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="7dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Wk"
-                    android:textColor="@color/widget_preview_on_surface_variant"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:text="58%"
-                    android:textColor="@color/widget_preview_on_surface"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="4d06h"
-                    android:textColor="@color/widget_preview_on_surface_variant"
-                    android:textSize="10sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="8dp"
-                android:layout_marginTop="3dp"
-                android:contentDescription="@null"
-                android:scaleType="fitXY"
-                android:src="@drawable/ic_widget_bar_preview_wk" />
+                android:layout_marginTop="2dp"
+                android:fontFamily="@font/product_sans_regular"
+                android:maxLines="1"
+                android:text="Daily Tokens"
+                android:textColor="@color/widget_preview_on_hero_sub"
+                android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Right Pane: Daily Token Usage M3 Tonal Card -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_preview_tonal_card"
-            android:gravity="center_vertical"
-            android:orientation="vertical"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp">
+            android:orientation="vertical">
 
+            <!-- 5h Limit Card -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_widget_preview_card"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp">
 
-                <ImageView
-                    android:layout_width="13dp"
-                    android:layout_height="13dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_widget_token_preview" />
-
-                <TextView
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/product_sans_regular"
+                        android:maxLines="1"
+                        android:text="5h Limit"
+                        android:textColor="@color/widget_preview_on_surface_variant"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/product_sans_regular"
+                        android:maxLines="1"
+                        android:text="2h 14m"
+                        android:textColor="@color/widget_preview_reset"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:text="Used Today"
-                    android:textColor="@color/widget_preview_on_secondary_container"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:gravity="bottom"
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="4t"
-                    android:textColor="@color/widget_preview_on_secondary_container"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/product_sans_bold"
+                        android:maxLines="1"
+                        android:minWidth="42dp"
+                        android:text="72%"
+                        android:textColor="@color/widget_preview_5h"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold" />
+
+                    <ImageView
+                        android:layout_width="0dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:contentDescription="@null"
+                        android:scaleType="fitXY"
+                        android:src="@drawable/ic_widget_wave_preview_5h" />
+                </LinearLayout>
             </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:fontFamily="monospace"
-                android:text="9.6k tok"
-                android:textColor="@color/widget_preview_on_secondary_container"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="4dp"
-                android:background="@color/widget_preview_outline"
-                android:contentDescription="@null" />
-
+            <!-- Weekly Card -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_height="0dp"
+                android:layout_marginTop="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_widget_preview_card"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp">
 
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/product_sans_regular"
+                        android:maxLines="1"
+                        android:text="Weekly"
+                        android:textColor="@color/widget_preview_on_surface_variant"
+                        android:textSize="11sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="In"
-                        android:textColor="@color/widget_preview_on_secondary_container"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="6.2k"
-                        android:textColor="@color/widget_preview_on_secondary_container"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                        android:fontFamily="@font/product_sans_regular"
+                        android:maxLines="1"
+                        android:text="4d left"
+                        android:textColor="@color/widget_preview_reset"
+                        android:textSize="10.5sp" />
                 </LinearLayout>
 
-                <ImageView
-                    android:layout_width="1dp"
-                    android:layout_height="22dp"
-                    android:background="@color/widget_preview_outline"
-                    android:contentDescription="@null" />
-
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
+                    android:gravity="bottom"
+                    android:orientation="horizontal">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Out"
-                        android:textColor="@color/widget_preview_on_secondary_container"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="2.4k"
-                        android:textColor="@color/widget_preview_on_secondary_container"
-                        android:textSize="11sp"
+                        android:fontFamily="@font/product_sans_bold"
+                        android:maxLines="1"
+                        android:minWidth="42dp"
+                        android:text="46%"
+                        android:textColor="@color/widget_preview_wk"
+                        android:textSize="14.5sp"
                         android:textStyle="bold" />
-                </LinearLayout>
 
-                <ImageView
-                    android:layout_width="1dp"
-                    android:layout_height="22dp"
-                    android:background="@color/widget_preview_outline"
-                    android:contentDescription="@null" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Thk"
-                        android:textColor="@color/widget_preview_on_secondary_container"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="1.0k"
-                        android:textColor="@color/widget_preview_on_secondary_container"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        android:layout_width="0dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:contentDescription="@null"
+                        android:scaleType="fitXY"
+                        android:src="@drawable/ic_widget_wave_preview_wk" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>

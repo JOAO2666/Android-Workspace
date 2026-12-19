@@ -31,8 +31,10 @@ class StreamingTtsPlayer(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val chatLogger = ChatLogger.getInstance(context)
     private val utteranceSeq = AtomicLong(0L)
+    private val queueGeneration = AtomicLong(0L)
     private val chunker = StreamingSpokenChunker()
     private val chunkerLock = Any()
+    private val lifecycleLock = Any()
 
     private val activeUtterances = ConcurrentHashMap<String, String>()
     private val isInitialized = AtomicBoolean(false)
@@ -152,12 +154,24 @@ class StreamingTtsPlayer(private val context: Context) {
                             engine.setSpeechRate(speechRate)
                             engine.setPitch(speechPitch)
                         }
-                        tts = engine
-                        isInitialized.set(true)
+                        val accepted = synchronized(lifecycleLock) {
+                            if (isReleased.get()) {
+                                false
+                            } else {
+                                tts = engine
+                                isInitialized.set(true)
+                                _ttsError.value = null
+                                _isReady.value = true
+                                true
+                            }
+                        }
+                        if (!accepted) {
+                            runCatching { engine.shutdown() }
+                            notifyWaiters(false)
+                            return@TextToSpeech
+                        }
                         applyAudioAttributes()
                         attachUtteranceListener(engine)
-                        _ttsError.value = null
-                        _isReady.value = true
                         chatLogger.logVoice("TTS_INIT", "Ready (langResult=$langResult, commMode=$communicationAudioMode)")
                         notifyWaiters(true)
                     } else {
@@ -235,6 +249,7 @@ class StreamingTtsPlayer(private val context: Context) {
      * Immediately halts TTS playback and clears pending chunks (barge-in).
      */
     fun stopImmediate() {
+        queueGeneration.incrementAndGet()
         synchronized(chunkerLock) {
             chunker.reset()
         }
@@ -246,12 +261,15 @@ class StreamingTtsPlayer(private val context: Context) {
     }
 
     fun shutdown() {
-        isReleased.set(true)
+        val engine = synchronized(lifecycleLock) {
+            isReleased.set(true)
+            isInitialized.set(false)
+            _isReady.value = false
+            val current = tts
+            tts = null
+            current
+        }
         stopImmediate()
-        isInitialized.set(false)
-        _isReady.value = false
-        val engine = tts
-        tts = null
         if (engine != null) {
             runCatching { engine.setOnUtteranceProgressListener(null) }
             runCatching { engine.shutdown() }
@@ -261,8 +279,9 @@ class StreamingTtsPlayer(private val context: Context) {
 
     private fun enqueueChunks(chunks: List<String>) {
         if (chunks.isEmpty() || isReleased.get()) return
+        val expectedGen = queueGeneration.get()
         ensureInitialized { ready ->
-            if (!ready || isReleased.get()) return@ensureInitialized
+            if (!ready || isReleased.get() || queueGeneration.get() != expectedGen) return@ensureInitialized
             val engine = tts ?: return@ensureInitialized
             for (chunk in chunks) {
                 val utteranceId = "agy_utt_${utteranceSeq.incrementAndGet()}"

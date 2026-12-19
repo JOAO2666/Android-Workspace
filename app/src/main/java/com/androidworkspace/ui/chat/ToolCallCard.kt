@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.androidworkspace.model.ToolCall
+import com.androidworkspace.ui.theme.AgyMotion
 import org.json.JSONObject
 import java.util.Locale
 
@@ -75,18 +76,27 @@ fun ToolCallCard(
         }
     }
 
+    val isDark = com.androidworkspace.ui.theme.LocalIsDarkTheme.current
     Surface(
         modifier = modifier
             .padding(vertical = 2.dp)
-            .animateContentSize(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            1.dp,
-            if (toolCall.isError) MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
-            else if (toolCall.isExecuting) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        )
+            .animateContentSize(animationSpec = AgyMotion.cardMorphIntSize()),
+        shape = RoundedCornerShape(14.dp),
+        color = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        shadowElevation = 0.dp,
+        border = if (toolCall.isError || toolCall.isExecuting) {
+            BorderStroke(
+                1.dp,
+                if (toolCall.isError) MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            )
+        } else {
+            null
+        }
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)

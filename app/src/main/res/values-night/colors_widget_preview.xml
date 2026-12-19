@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_preview_bg">#111318</color>
-    <color name="widget_preview_surface_variant">#282A2F</color>
-    <color name="widget_preview_secondary_container">#3B4758</color>
-    <color name="widget_preview_on_secondary_container">#D8E2F3</color>
-    <color name="widget_preview_on_surface">#E2E2E9</color>
-    <color name="widget_preview_on_surface_variant">#C4C6D0</color>
-    <color name="widget_preview_primary">#A8C7FA</color>
-    <color name="widget_preview_tertiary">#D0BCFF</color>
-    <color name="widget_preview_track">#458E9099</color>
-    <color name="widget_preview_outline">#338E9099</color>
-    <color name="widget_title_box_bg">#232732</color>
-    <color name="widget_title_box_border">#4D8E9099</color>
-    <color name="widget_title_box_shadow">#66000000</color>
+    <color name="widget_preview_bg">#161821</color>
+    <color name="widget_preview_card">#212430</color>
+    <color name="widget_preview_card_border">#2E3343</color>
+    <color name="widget_preview_hero_bg">#273154</color>
+    <color name="widget_preview_on_hero">#E7EBFF</color>
+    <color name="widget_preview_on_hero_sub">#C5CDF2</color>
+    <color name="widget_preview_on_surface">#EEF0FA</color>
+    <color name="widget_preview_on_surface_variant">#D4D8E8</color>
+    <color name="widget_preview_reset">#9EA4BA</color>
+    <color name="widget_preview_refresh_bg">#272B3A</color>
+    <color name="widget_preview_refresh_fg">#DCE1FA</color>
+    <color name="widget_preview_5h">#7FA6FF</color>
+    <color name="widget_preview_5h_track">#313B5E</color>
+    <color name="widget_preview_wk">#C898FF</color>
+    <color name="widget_preview_wk_track">#423159</color>
 </resources>
