@@ -1,9 +1,11 @@
 package com.androidworkspace.ui.settings
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,22 +25,31 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
@@ -53,6 +63,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,6 +84,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,12 +98,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.androidworkspace.runtime.MarketplaceCategory
+import com.androidworkspace.runtime.MarketplacePluginCatalog
+import com.androidworkspace.runtime.MarketplacePluginEntry
+import com.androidworkspace.runtime.PluginAuthPhase
+import com.androidworkspace.ui.i18n.isPtBr
+import com.androidworkspace.ui.i18n.t
+import com.androidworkspace.ui.theme.LocalIsDarkTheme
+import com.androidworkspace.ui.theme.onSemanticSuccessContainerColor
+import com.androidworkspace.ui.theme.semanticSuccessColor
+import com.androidworkspace.ui.theme.semanticSuccessContainerColor
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun McpServersSheet(
     settingsViewModel: SettingsViewModel,
+    onOpenTerminalFallback: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -101,9 +124,11 @@ fun McpServersSheet(
     val isLoading by settingsViewModel.isLoadingMcp.collectAsState()
     val actionInProgress by settingsViewModel.mcpActionInProgress.collectAsState()
     val statusMessage by settingsViewModel.mcpStatusMessage.collectAsState()
+    val pluginAuthPhase by settingsViewModel.pluginAuthPhase.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var addDialogError by remember { mutableStateOf<String?>(null) }
+    var lastOAuthServer by remember { mutableStateOf<McpServerItem?>(null) }
 
     LaunchedEffect(Unit) {
         settingsViewModel.selectMcpTargetEngine(selectedEngine)
@@ -128,8 +153,11 @@ fun McpServersSheet(
         ) {
             SheetHeaderRow(
                 icon = Icons.Default.Terminal,
-                title = "MCP Servers",
-                subtitle = "${targetEngine.displayName} • Model Context Protocol tools",
+                title = t("MCP Servers", "Servidores MCP"),
+                subtitle = t(
+                    "${targetEngine.displayName} • Model Context Protocol tools",
+                    "${targetEngine.displayName} • Ferramentas Model Context Protocol"
+                ),
                 isBusy = isLoading || actionInProgress,
                 onRefresh = { settingsViewModel.loadMcpServers(targetEngine) },
                 onClose = onDismiss
@@ -191,7 +219,7 @@ fun McpServersSheet(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add MCP Server")
+                    Text(t("Add MCP Server", "Adicionar servidor MCP"))
                 }
             }
 
@@ -208,15 +236,18 @@ fun McpServersSheet(
                     com.androidworkspace.ui.components.LoadingMorphIndicator(size = 20.dp, contentDescription = null)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Loading MCP servers...",
+                        text = t("Loading MCP servers...", "Carregando servidores MCP..."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else if (servers.isEmpty()) {
                 EmptyEcosystemState(
-                    title = "No MCP servers configured",
-                    subtitle = "Add a stdio command or HTTP MCP endpoint for ${targetEngine.displayName}."
+                    title = t("No MCP servers configured", "Nenhum servidor MCP configurado"),
+                    subtitle = t(
+                        "Add a stdio command or HTTP MCP endpoint for ${targetEngine.displayName}.",
+                        "Adicione um comando stdio ou endpoint HTTP MCP para ${targetEngine.displayName}."
+                    )
                 )
             } else {
                 LazyColumn(
@@ -303,13 +334,16 @@ fun McpServersSheet(
                                 ) {
                                     if (server.transport.equals("http", ignoreCase = true)) {
                                         OutlinedButton(
-                                            onClick = { settingsViewModel.signInMcpServer(server) },
+                                            onClick = {
+                                                lastOAuthServer = server
+                                                settingsViewModel.signInMcpServer(server)
+                                            },
                                             enabled = !actionInProgress,
                                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                         ) {
                                             Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("OAuth Sign-In")
+                                            Text(t("OAuth Sign-In", "Login OAuth"))
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
                                     }
@@ -320,7 +354,7 @@ fun McpServersSheet(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
-                                            contentDescription = "Remove ${server.name}",
+                                            contentDescription = t("Remove ${server.name}", "Remover ${server.name}"),
                                             tint = MaterialTheme.colorScheme.error
                                         )
                                     }
@@ -365,6 +399,18 @@ fun McpServersSheet(
             }
         )
     }
+
+    if (pluginAuthPhase !is PluginAuthPhase.Idle) {
+        PluginAuthModalSheet(
+            phase = pluginAuthPhase,
+            onSubmitCode = { code -> settingsViewModel.submitPluginAuthCode(code) },
+            onRetry = lastOAuthServer?.let { srv ->
+                { settingsViewModel.connectMcpServerOAuth(srv) }
+            },
+            onOpenTerminalFallback = onOpenTerminalFallback,
+            onDismiss = { settingsViewModel.dismissPluginAuth() }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -395,7 +441,7 @@ private fun AddMcpServerDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
-        title = { Text("Add MCP Server ($targetEngineLabel)") },
+        title = { Text(t("Add MCP Server ($targetEngineLabel)", "Adicionar MCP ($targetEngineLabel)")) },
         text = {
             Column(
                 modifier = Modifier
@@ -413,7 +459,7 @@ private fun AddMcpServerDialog(
                         name = it
                         onClearError()
                     },
-                    label = { Text("Server Name") },
+                    label = { Text(t("Server Name", "Nome do servidor")) },
                     placeholder = { Text("e.g. filesystem") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -440,7 +486,15 @@ private fun AddMcpServerDialog(
                         commandOrUrl = it
                         onClearError()
                     },
-                    label = { Text(if (transport == "http") "Server URL (HTTPS / localhost)" else "Command") },
+                    label = {
+                        Text(
+                            if (transport == "http") {
+                                t("Server URL (HTTPS / localhost)", "URL do servidor (HTTPS / localhost)")
+                            } else {
+                                t("Command", "Comando")
+                            }
+                        )
+                    },
                     placeholder = {
                         Text(if (transport == "http") "https://example.com/mcp" else "npx")
                     },
@@ -455,7 +509,7 @@ private fun AddMcpServerDialog(
                             extraArgs = it
                             onClearError()
                         },
-                        label = { Text("Arguments (supports quotes)") },
+                        label = { Text(t("Arguments (supports quotes)", "Argumentos (aceita aspas)")) },
                         placeholder = { Text("-y @modelcontextprotocol/server-filesystem \"/my work\"") },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -464,7 +518,11 @@ private fun AddMcpServerDialog(
                 HorizontalDivider()
 
                 Text(
-                    text = if (transport == "http") "HTTP Headers (-H)" else "Environment Variables (-e)",
+                    text = if (transport == "http") {
+                        t("HTTP Headers (-H)", "Cabeçalhos HTTP (-H)")
+                    } else {
+                        t("Environment Variables (-e)", "Variáveis de ambiente (-e)")
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -486,7 +544,7 @@ private fun AddMcpServerDialog(
                             onClick = { kvPairs.removeAt(index) },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Remove entry")
+                            Icon(Icons.Default.Delete, contentDescription = t("Remove entry", "Remover item"))
                         }
                     }
                 }
@@ -499,14 +557,14 @@ private fun AddMcpServerDialog(
                     OutlinedTextField(
                         value = newKey,
                         onValueChange = { newKey = it },
-                        label = { Text(if (transport == "http") "Header" else "Key") },
+                        label = { Text(if (transport == "http") "Header" else t("Key", "Chave")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = newValue,
                         onValueChange = { newValue = it },
-                        label = { Text("Value") },
+                        label = { Text(t("Value", "Valor")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -520,7 +578,7 @@ private fun AddMcpServerDialog(
                         },
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add entry")
+                        Icon(Icons.Default.Add, contentDescription = t("Add entry", "Adicionar item"))
                     }
                 }
 
@@ -544,7 +602,10 @@ private fun AddMcpServerDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Also add to all installed engines (Antigravity, OpenCode, Codex)",
+                        text = t(
+                            "Also add to all installed engines (Antigravity, OpenCode, Codex)",
+                            "Também adicionar em todos os motores instalados (Antigravity, OpenCode, Codex)"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -563,7 +624,7 @@ private fun AddMcpServerDialog(
                 },
                 enabled = !isBusy && name.isNotBlank() && commandOrUrl.isNotBlank()
             ) {
-                Text("Save")
+                Text(t("Save", "Salvar"))
             }
         },
         dismissButton = {
@@ -571,25 +632,42 @@ private fun AddMcpServerDialog(
                 onClick = onDismiss,
                 enabled = !isBusy
             ) {
-                Text("Cancel")
+                Text(t("Cancel", "Cancelar"))
             }
         }
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PluginsSheet(
     settingsViewModel: SettingsViewModel,
+    onOpenTerminalFallback: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val plugins by settingsViewModel.plugins.collectAsState()
+    val connectedMap by settingsViewModel.pluginConnectedMap.collectAsState()
     val isLoading by settingsViewModel.isLoadingPlugins.collectAsState()
     val actionInProgress by settingsViewModel.pluginActionInProgress.collectAsState()
     val statusMessage by settingsViewModel.pluginStatusMessage.collectAsState()
+    val pluginAuthPhase by settingsViewModel.pluginAuthPhase.collectAsState()
+    val ptBr = isPtBr()
+    val isDark = LocalIsDarkTheme.current
 
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Marketplace, 1 = Installed
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(MarketplaceCategory.ALL) }
+    var showManualInstall by remember { mutableStateOf(false) }
     var installTarget by remember { mutableStateOf("") }
+    var lastConnectEntry by remember { mutableStateOf<MarketplacePluginEntry?>(null) }
+
+    val installedById = remember(plugins) {
+        plugins.associateBy { it.name.lowercase() }
+    }
+    val filteredCatalog = remember(searchQuery, selectedCategory) {
+        MarketplacePluginCatalog.filter(searchQuery, selectedCategory)
+    }
 
     LaunchedEffect(Unit) {
         settingsViewModel.loadPlugins()
@@ -604,7 +682,7 @@ fun PluginsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 660.dp)
+                .heightIn(max = 700.dp)
                 .windowInsetsPadding(
                     WindowInsets.displayCutout.union(WindowInsets.navigationBars)
                         .only(WindowInsetsSides.Horizontal)
@@ -614,18 +692,40 @@ fun PluginsSheet(
         ) {
             SheetHeaderRow(
                 icon = Icons.Default.Extension,
-                title = "Plugins & Marketplaces",
-                subtitle = "Antigravity Only • Install, enable, or remove CLI plugins",
+                title = t("Plugins & Marketplaces", "Plugins e Marketplaces"),
+                subtitle = t(
+                    "Connect Google Workspace, GitHub & Partner tools",
+                    "Conecte Google Workspace, GitHub e parceiros"
+                ),
                 isBusy = isLoading || actionInProgress,
                 onRefresh = { settingsViewModel.loadPlugins() },
                 onClose = onDismiss
             )
 
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val tabs = listOf(
+                    t("Marketplace", "Marketplace"),
+                    t("Installed (${plugins.size})", "Instalados (${plugins.size})")
+                )
+                tabs.forEachIndexed { idx, label ->
+                    SegmentedButton(
+                        selected = selectedTab == idx,
+                        onClick = { selectedTab = idx },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size)
+                    ) {
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             if (isLoading || actionInProgress) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp)
+                        .padding(vertical = 4.dp)
                 )
             }
 
@@ -637,55 +737,46 @@ fun PluginsSheet(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            if (selectedTab == 0) {
                 OutlinedTextField(
-                    value = installTarget,
-                    onValueChange = { installTarget = it },
-                    label = { Text("Install plugin[@marketplace]") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                FilledTonalButton(
-                    onClick = {
-                        settingsViewModel.installPlugin(installTarget) { ok ->
-                            if (ok) installTarget = ""
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(t("Search plugins...", "Buscar plugins..."))
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = t("Clear search", "Limpar busca"))
+                            }
                         }
                     },
-                    enabled = !actionInProgress && installTarget.isNotBlank(),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text("Install")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (isLoading && plugins.isEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    com.androidworkspace.ui.components.LoadingMorphIndicator(size = 20.dp, contentDescription = null)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Loading plugins...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else if (plugins.isEmpty()) {
-                EmptyEcosystemState(
-                    title = "No plugins installed",
-                    subtitle = "Install a plugin using name@marketplace above."
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
-            } else {
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(MarketplaceCategory.entries) { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(if (ptBr) cat.labelPt else cat.labelEn) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -693,91 +784,505 @@ fun PluginsSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    items(plugins, key = { "${it.marketplace}:${it.name}" }) { plugin ->
+                    if (filteredCatalog.isEmpty()) {
+                        item(key = "empty_catalog") {
+                            EmptyEcosystemState(
+                                title = t("No plugins match your search", "Nenhum plugin encontrado"),
+                                subtitle = t(
+                                    "Try another term or use manual install below.",
+                                    "Tente outro termo ou use a instalação manual abaixo."
+                                )
+                            )
+                        }
+                    } else {
+                        items(filteredCatalog, key = { it.installTarget }) { entry ->
+                            val isInstalled = installedById.containsKey(entry.id.lowercase())
+                            val isConnected = connectedMap[entry.id] == true
+                            MarketplacePluginCard(
+                                entry = entry,
+                                ptBr = ptBr,
+                                isDark = isDark,
+                                isInstalled = isInstalled,
+                                isConnected = isConnected,
+                                isBusy = actionInProgress || pluginAuthPhase !is PluginAuthPhase.Idle,
+                                onConnect = {
+                                    lastConnectEntry = entry
+                                    settingsViewModel.connectMarketplacePlugin(entry)
+                                },
+                                onInstall = {
+                                    settingsViewModel.installPlugin(entry.installTarget)
+                                },
+                                onOpenInstalled = { selectedTab = 1 }
+                            )
+                        }
+                    }
+
+                    item(key = "manual_install") {
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                TextButton(
+                                    onClick = { showManualInstall = !showManualInstall },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = if (showManualInstall) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = t(
+                                            "Install manually (plugin@marketplace)",
+                                            "Instalar manualmente (plugin@marketplace)"
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                AnimatedVisibility(visible = showManualInstall) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = plugin.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                        OutlinedTextField(
+                                            value = installTarget,
+                                            onValueChange = { installTarget = it },
+                                            label = { Text("plugin[@marketplace]") },
+                                            placeholder = { Text("ex: stripe@antigravity-plugins-partners") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
                                         )
-                                        if (plugin.version.isNotBlank()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = MaterialTheme.colorScheme.tertiaryContainer
+                                        FilledTonalButton(
+                                            onClick = {
+                                                settingsViewModel.installPlugin(installTarget) { ok ->
+                                                    if (ok) installTarget = ""
+                                                }
+                                            },
+                                            enabled = !actionInProgress && installTarget.isNotBlank(),
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                        ) {
+                                            Text(t("Install", "Instalar"))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (isLoading && plugins.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        com.androidworkspace.ui.components.LoadingMorphIndicator(size = 20.dp, contentDescription = null)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = t("Loading plugins...", "Carregando plugins..."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (plugins.isEmpty()) {
+                    EmptyEcosystemState(
+                        title = t("No plugins installed", "Nenhum plugin instalado"),
+                        subtitle = t(
+                            "Switch to Marketplace to connect Google Workspace, GitHub, Canva, Vercel and more.",
+                            "Abra a aba Marketplace para conectar Google Workspace, GitHub, Canva, Vercel e outros."
+                        )
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
+                        items(plugins, key = { "${it.marketplace}:${it.name}" }) { plugin ->
+                            val catalogEntry = MarketplacePluginCatalog.findById(plugin.name)
+                            val isConnected = connectedMap[plugin.name] == true ||
+                                (catalogEntry != null && connectedMap[catalogEntry.id] == true)
+                            val supportsOAuth = catalogEntry?.requiresAuth != false
+
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Text(
-                                                    text = plugin.version,
+                                                    text = catalogEntry?.displayName ?: plugin.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (plugin.version.isNotBlank()) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = MaterialTheme.colorScheme.tertiaryContainer
+                                                    ) {
+                                                        Text(
+                                                            text = plugin.version,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                if (isConnected) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = semanticSuccessContainerColor(isDark)
+                                                    ) {
+                                                        Text(
+                                                            text = t("Connected", "Conectado"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = onSemanticSuccessContainerColor(isDark),
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                } else if (catalogEntry?.requiresAuth == true) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                                    ) {
+                                                        Text(
+                                                            text = t("Sign in needed", "Login pendente"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (plugin.marketplace.isNotBlank()) {
+                                                Text(
+                                                    text = plugin.marketplace,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            val desc = when {
+                                                catalogEntry != null -> if (ptBr) catalogEntry.descriptionPt else catalogEntry.descriptionEn
+                                                else -> plugin.description
+                                            }
+                                            if (desc.isNotBlank()) {
+                                                Text(
+                                                    text = desc,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(top = 2.dp)
                                                 )
                                             }
                                         }
-                                    }
-                                    if (plugin.marketplace.isNotBlank()) {
-                                        Text(
-                                            text = plugin.marketplace,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    if (plugin.description.isNotBlank()) {
-                                        Text(
-                                            text = plugin.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(top = 2.dp)
-                                        )
-                                    }
-                                }
 
-                                Box(
-                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Switch(
-                                        checked = plugin.enabled,
-                                        enabled = !actionInProgress,
-                                        onCheckedChange = { enabled ->
-                                            settingsViewModel.togglePlugin(plugin.name, enabled)
+                                        Box(
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Switch(
+                                                checked = plugin.enabled,
+                                                enabled = !actionInProgress,
+                                                onCheckedChange = { enabled ->
+                                                    settingsViewModel.togglePlugin(plugin.name, enabled)
+                                                }
+                                            )
                                         }
-                                    )
-                                }
+                                    }
 
-                                IconButton(
-                                    onClick = { settingsViewModel.uninstallPlugin(plugin.name) },
-                                    enabled = !actionInProgress,
-                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Uninstall ${plugin.name}",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (supportsOAuth) {
+                                            if (isConnected) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        lastConnectEntry = catalogEntry
+                                                        settingsViewModel.connectInstalledPlugin(plugin)
+                                                    },
+                                                    enabled = !actionInProgress && pluginAuthPhase is PluginAuthPhase.Idle,
+                                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(t("Reconnect", "Reconectar"))
+                                                }
+                                            } else {
+                                                Button(
+                                                    onClick = {
+                                                        lastConnectEntry = catalogEntry
+                                                        settingsViewModel.connectInstalledPlugin(plugin)
+                                                    },
+                                                    enabled = !actionInProgress && pluginAuthPhase is PluginAuthPhase.Idle,
+                                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(t("Connect", "Conectar"))
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        IconButton(
+                                            onClick = { settingsViewModel.uninstallPlugin(plugin.name) },
+                                            enabled = !actionInProgress,
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = t("Uninstall ${plugin.name}", "Desinstalar ${plugin.name}"),
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (pluginAuthPhase !is PluginAuthPhase.Idle) {
+        PluginAuthModalSheet(
+            phase = pluginAuthPhase,
+            onSubmitCode = { code -> settingsViewModel.submitPluginAuthCode(code) },
+            onRetry = lastConnectEntry?.let { entry ->
+                { settingsViewModel.connectMarketplacePlugin(entry) }
+            },
+            onOpenTerminalFallback = onOpenTerminalFallback,
+            onDismiss = { settingsViewModel.dismissPluginAuth() }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MarketplacePluginCard(
+    entry: MarketplacePluginEntry,
+    ptBr: Boolean,
+    isDark: Boolean,
+    isInstalled: Boolean,
+    isConnected: Boolean,
+    isBusy: Boolean,
+    onConnect: () -> Unit,
+    onInstall: () -> Unit,
+    onOpenInstalled: () -> Unit
+) {
+    val isOfficial = entry.marketplace == MarketplacePluginCatalog.OFFICIAL_MARKETPLACE
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = entry.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isOfficial) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    }
+                ) {
+                    Text(
+                        text = if (isOfficial) "Google" else if (ptBr) "Parceiro" else "Partner",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isOfficial) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                when {
+                    isConnected -> {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = semanticSuccessContainerColor(isDark)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = semanticSuccessColor(isDark),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = if (ptBr) "Conectado" else "Connected",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = onSemanticSuccessContainerColor(isDark)
+                                )
+                            }
+                        }
+                    }
+                    isInstalled && entry.requiresAuth -> {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = if (ptBr) "Login pendente" else "Sign in needed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    isInstalled -> {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = semanticSuccessContainerColor(isDark)
+                        ) {
+                            Text(
+                                text = if (ptBr) "Instalado" else "Installed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = onSemanticSuccessContainerColor(isDark),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = if (ptBr) entry.descriptionPt else entry.descriptionEn,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            val note = if (ptBr) entry.alpineNotePt else entry.alpineNoteEn
+            if (!note.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(14.dp)
+                    )
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                when {
+                    entry.requiresAuth && isConnected -> {
+                        OutlinedButton(
+                            onClick = onConnect,
+                            enabled = !isBusy,
+                            shape = CircleShape,
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (ptBr) "Reconectar" else "Reconnect")
+                        }
+                    }
+                    entry.requiresAuth -> {
+                        Button(
+                            onClick = onConnect,
+                            enabled = !isBusy,
+                            shape = CircleShape,
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                        ) {
+                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (ptBr) "Conectar" else "Connect")
+                        }
+                    }
+                    isInstalled -> {
+                        OutlinedButton(
+                            onClick = onOpenInstalled,
+                            shape = CircleShape,
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (ptBr) "Instalado" else "Installed")
+                        }
+                    }
+                    else -> {
+                        FilledTonalButton(
+                            onClick = onInstall,
+                            enabled = !isBusy,
+                            shape = CircleShape,
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (ptBr) "Instalar" else "Install")
                         }
                     }
                 }
@@ -832,9 +1337,12 @@ fun EcosystemConfigSheet(
         ) {
             SheetHeaderRow(
                 icon = Icons.Default.Code,
-                title = editingItem?.name ?: "Skills, Rules & Hooks",
+                title = editingItem?.name ?: t("Skills, Rules & Hooks", "Skills, Regras e Hooks"),
                 subtitle = editingItem?.let { "${it.scope} • ${it.category.name} • ${it.compatibilityLabel}" }
-                    ?: "Skills & AGENTS.md: All Engines • Rules & Hooks: Antigravity",
+                    ?: t(
+                        "Skills & AGENTS.md: All Engines • Rules & Hooks: Antigravity",
+                        "Skills e AGENTS.md: Todos os Motores • Regras e Hooks: Antigravity"
+                    ),
                 isBusy = isLoading,
                 onRefresh = {
                     listError = null
@@ -861,7 +1369,6 @@ fun EcosystemConfigSheet(
 
             val currentEditing = editingItem
             if (currentEditing != null) {
-                // Managed rule banner
                 if (currentEditing.isManaged) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -882,7 +1389,10 @@ fun EcosystemConfigSheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Managed rule: deployed automatically by the environment bootstrapper. Manual edits may be overwritten on reset.",
+                                text = t(
+                                    "Managed rule: deployed automatically by the environment bootstrapper. Manual edits may be overwritten on reset.",
+                                    "Regra gerenciada: implantada automaticamente pelo app. Edições manuais podem ser redefinidas ao reiniciar o ambiente."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
@@ -890,7 +1400,6 @@ fun EcosystemConfigSheet(
                     }
                 }
 
-                // Pinned hooks.json / save error banner outside scrollable editor
                 val liveJsonError = if (currentEditing.category == EcosystemConfigCategory.HOOK) {
                     validateHooksJson(editorContent)
                 } else {
@@ -921,7 +1430,6 @@ fun EcosystemConfigSheet(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Pinned Save/Cancel action bar outside scrollable OutlinedTextField
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -935,7 +1443,7 @@ fun EcosystemConfigSheet(
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Cancel")
+                        Text(t("Cancel", "Cancelar"))
                     }
                     Button(
                         onClick = {
@@ -953,15 +1461,15 @@ fun EcosystemConfigSheet(
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Save")
+                        Text(t("Save", "Salvar"))
                     }
                 }
             } else {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     val options = listOf<Pair<EcosystemConfigCategory?, String>>(
-                        null to "All",
+                        null to t("All", "Todos"),
                         EcosystemConfigCategory.SKILL to "Skills",
-                        EcosystemConfigCategory.RULE to "Rules",
+                        EcosystemConfigCategory.RULE to t("Rules", "Regras"),
                         EcosystemConfigCategory.HOOK to "Hooks"
                     )
                     options.forEachIndexed { idx, (cat, label) ->
@@ -988,8 +1496,18 @@ fun EcosystemConfigSheet(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    OutlinedButton(
+                        onClick = { settingsViewModel.restoreDefaultWebSkills() },
+                        enabled = !isLoading,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(t("Restore Web Skills", "Restaurar Skills Web"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     FilledTonalButton(
                         onClick = {
                             createDialogError = null
@@ -999,7 +1517,7 @@ fun EcosystemConfigSheet(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("New File")
+                        Text(t("New File", "Novo arquivo"))
                     }
                 }
 
@@ -1020,15 +1538,18 @@ fun EcosystemConfigSheet(
                         com.androidworkspace.ui.components.LoadingMorphIndicator(size = 20.dp, contentDescription = null)
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Loading ecosystem files...",
+                            text = t("Loading ecosystem files...", "Carregando arquivos do ecossistema..."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 } else if (filtered.isEmpty()) {
                     EmptyEcosystemState(
-                        title = "No configuration files found",
-                        subtitle = "Create a new Skill, Rule, or hooks.json file."
+                        title = t("No configuration files found", "Nenhum arquivo encontrado"),
+                        subtitle = t(
+                            "Create a new Skill, Rule, or hooks.json file.",
+                            "Crie uma nova Skill, Regra ou arquivo hooks.json."
+                        )
                     )
                 } else {
                     LazyColumn(
@@ -1101,7 +1622,11 @@ fun EcosystemConfigSheet(
                                                 }
                                             ) {
                                                 Text(
-                                                    text = item.compatibilityLabel,
+                                                    text = if (item.compatibilityLabel == "All Engines") {
+                                                        t("All Engines", "Todos")
+                                                    } else {
+                                                        item.compatibilityLabel
+                                                    },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = if (item.compatibilityLabel == "All Engines") {
                                                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -1117,7 +1642,7 @@ fun EcosystemConfigSheet(
                                                     color = MaterialTheme.colorScheme.secondaryContainer
                                                 ) {
                                                     Text(
-                                                        text = "Managed",
+                                                        text = t("Managed", "Gerenciada"),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1133,7 +1658,7 @@ fun EcosystemConfigSheet(
                                     }
                                     Icon(
                                         imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit ${item.name}",
+                                        contentDescription = t("Edit ${item.name}", "Editar ${item.name}"),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1143,7 +1668,7 @@ fun EcosystemConfigSheet(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete ${item.name}",
+                                            contentDescription = t("Delete ${item.name}", "Excluir ${item.name}"),
                                             tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -1196,13 +1721,19 @@ fun EcosystemConfigSheet(
     pendingDeleteItem?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingDeleteItem = null },
-            title = { Text("Delete ${item.name}?") },
+            title = { Text(t("Delete ${item.name}?", "Excluir ${item.name}?")) },
             text = {
                 Text(
                     if (item.isManaged) {
-                        "This is a managed rule deployed automatically by the environment bootstrapper. Deleting it removes it from disk, though it may be recreated on environment reset."
+                        t(
+                            "This is a managed rule deployed automatically by the environment bootstrapper. Deleting it removes it from disk, though it may be recreated on environment reset.",
+                            "Esta é uma regra gerenciada criada automaticamente pelo app. Ao excluir, ela pode ser recriada ao reiniciar o ambiente."
+                        )
                     } else {
-                        "This will permanently delete ${item.name} (${item.scope})."
+                        t(
+                            "This will permanently delete ${item.name} (${item.scope}).",
+                            "Isto excluirá permanentemente ${item.name} (${item.scope})."
+                        )
                     }
                 )
             },
@@ -1219,12 +1750,12 @@ fun EcosystemConfigSheet(
                         }
                     }
                 ) {
-                    Text("Delete")
+                    Text(t("Delete", "Excluir"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteItem = null }) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -1246,7 +1777,7 @@ private fun CreateEcosystemConfigDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Ecosystem File") },
+        title = { Text(t("Create Ecosystem File", "Criar arquivo do ecossistema")) },
         text = {
             Column(
                 modifier = Modifier
@@ -1284,7 +1815,13 @@ private fun CreateEcosystemConfigDialog(
                             onClearError()
                         },
                         label = {
-                            Text(if (category == EcosystemConfigCategory.SKILL) "Skill Directory Name" else "Rule File Name")
+                            Text(
+                                if (category == EcosystemConfigCategory.SKILL) {
+                                    t("Skill Directory Name", "Nome da pasta da Skill")
+                                } else {
+                                    t("Rule File Name", "Nome do arquivo da Regra")
+                                }
+                            )
                         },
                         placeholder = {
                             Text(if (category == EcosystemConfigCategory.SKILL) "my-skill" else "AGENTS.md or coding-style")
@@ -1304,7 +1841,7 @@ private fun CreateEcosystemConfigDialog(
                                     onClearError()
                                 }
                             ) {
-                                Text("Use AGENTS.md (All Engines)")
+                                Text(t("Use AGENTS.md (All Engines)", "Usar AGENTS.md (Todos)"))
                             }
                         }
                     }
@@ -1312,11 +1849,20 @@ private fun CreateEcosystemConfigDialog(
                 Text(
                     text = when {
                         category == EcosystemConfigCategory.SKILL ->
-                            "Shared across Antigravity, OpenCode, and Codex (~/.agents/skills)."
+                            t(
+                                "Shared across Antigravity, OpenCode, and Codex (~/.agents/skills).",
+                                "Compartilhada entre Antigravity, OpenCode e Codex (~/.agents/skills)."
+                            )
                         category == EcosystemConfigCategory.RULE && name.trim().equals("AGENTS.md", ignoreCase = true) ->
-                            "Portable instructions synced for Antigravity, OpenCode, and Codex."
+                            t(
+                                "Portable instructions synced for Antigravity, OpenCode, and Codex.",
+                                "Instruções portáteis sincronizadas entre Antigravity, OpenCode e Codex."
+                            )
                         else ->
-                            "Antigravity-only rule/hook configuration."
+                            t(
+                                "Antigravity-only rule/hook configuration.",
+                                "Configuração de regra/hook exclusiva do Antigravity."
+                            )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1348,12 +1894,12 @@ private fun CreateEcosystemConfigDialog(
                 },
                 enabled = category == EcosystemConfigCategory.HOOK || name.isNotBlank()
             ) {
-                Text("Create")
+                Text(t("Create", "Criar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(t("Cancel", "Cancelar"))
             }
         }
     )
@@ -1405,14 +1951,14 @@ private fun SheetHeaderRow(
             if (isBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                Icon(Icons.Default.Refresh, contentDescription = t("Refresh", "Atualizar"))
             }
         }
         IconButton(
             onClick = onClose,
             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
         ) {
-            Icon(Icons.Default.Close, contentDescription = "Close")
+            Icon(Icons.Default.Close, contentDescription = t("Close", "Fechar"))
         }
     }
 }
@@ -1452,7 +1998,7 @@ private fun EcosystemErrorBanner(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Dismiss error",
+                        contentDescription = t("Dismiss error", "Fechar erro"),
                         tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1486,7 +2032,7 @@ private fun StatusBanner(
                 onClick = onDismiss,
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             ) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss message", modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Close, contentDescription = t("Dismiss message", "Fechar mensagem"), modifier = Modifier.size(16.dp))
             }
         }
     }

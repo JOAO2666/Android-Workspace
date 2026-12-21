@@ -496,6 +496,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val mcpStatusMessage: StateFlow<String?> = _mcpStatusMessage.asStateFlow()
 
     // --- Ecosystem: Plugins ---
+    private val pluginAuthManager = com.androidworkspace.runtime.PluginAuthPtyManager(application)
+    val pluginAuthPhase: StateFlow<com.androidworkspace.runtime.PluginAuthPhase> = pluginAuthManager.phase
+
+    private val _pluginConnectedMap = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val pluginConnectedMap: StateFlow<Map<String, Boolean>> = _pluginConnectedMap.asStateFlow()
+
     private val _plugins = MutableStateFlow<List<PluginItem>>(emptyList())
     val plugins: StateFlow<List<PluginItem>> = _plugins.asStateFlow()
 
@@ -507,6 +513,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     private val _pluginStatusMessage = MutableStateFlow<String?>(null)
     val pluginStatusMessage: StateFlow<String?> = _pluginStatusMessage.asStateFlow()
+
+    override fun onCleared() {
+        pluginAuthManager.terminate()
+        super.onCleared()
+    }
 
     // --- Ecosystem: Skills, Rules & Hooks ---
     private val _ecosystemConfigs = MutableStateFlow<List<EcosystemConfigItem>>(emptyList())
@@ -1385,6 +1396,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun signInMcpServer(server: McpServerItem) {
+        if (_mcpTargetEngine.value == EngineType.AGY) {
+            connectMcpServerOAuth(server)
+            return
+        }
         val candidateUrl = server.target.trim()
         if (isSafeOAuthUrl(candidateUrl)) {
             AuthManager(getApplication()).launchCustomTab(candidateUrl)
@@ -1401,6 +1416,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun connectMcpServerOAuth(server: McpServerItem) {
+        pluginAuthManager.startMcpServerAuth(
+            scope = viewModelScope,
+            serverName = server.name,
+            displayName = server.name,
+            onRefreshNeeded = { loadMcpServers(EngineType.AGY, clearStatus = false) }
+        )
+    }
+
     // =========================================================================
     // Antigravity Ecosystem: Plugins & Marketplaces (ULT-B2-02)
     // =========================================================================
@@ -1411,6 +1435,54 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     private var pluginsLoadJob: Job? = null
     private val pluginsLoadSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
+    fun refreshPluginConnectedState(installedIds: Set<String> = _plugins.value.map { it.name }.toSet()) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val homeDir = File(getApplication<Application>().filesDir, "home")
+            val detected = com.androidworkspace.runtime.MarketplacePluginCatalog.detectConnectedPlugins(
+                homeDir = homeDir,
+                installedPluginIds = installedIds
+            )
+            _pluginConnectedMap.update { detected }
+        }
+    }
+
+    fun connectMarketplacePlugin(entry: com.androidworkspace.runtime.MarketplacePluginEntry) {
+        val isInstalled = _plugins.value.any { it.name.equals(entry.id, ignoreCase = true) }
+        pluginAuthManager.startConnect(
+            scope = viewModelScope,
+            entry = entry,
+            isAlreadyInstalled = isInstalled,
+            onRefreshNeeded = { loadPlugins(clearStatus = false) }
+        )
+    }
+
+    fun connectInstalledPlugin(plugin: PluginItem) {
+        val catalogEntry = com.androidworkspace.runtime.MarketplacePluginCatalog.findById(plugin.name)
+            ?: com.androidworkspace.runtime.MarketplacePluginEntry(
+                id = plugin.name,
+                displayName = plugin.name,
+                marketplace = plugin.marketplace.ifBlank {
+                    com.androidworkspace.runtime.MarketplacePluginCatalog.OFFICIAL_MARKETPLACE
+                },
+                category = com.androidworkspace.runtime.MarketplaceCategory.ALL,
+                descriptionEn = plugin.description,
+                descriptionPt = plugin.description,
+                authMode = com.androidworkspace.runtime.PluginAuthMode.AGY_PLUGIN_OAUTH,
+                authProviderLabelEn = plugin.name,
+                authProviderLabelPt = plugin.name
+            )
+        connectMarketplacePlugin(catalogEntry)
+    }
+
+    fun submitPluginAuthCode(rawInput: String) {
+        pluginAuthManager.submitCode(rawInput)
+    }
+
+    fun dismissPluginAuth() {
+        pluginAuthManager.resetToIdle()
+        refreshPluginConnectedState()
+    }
 
     fun loadPlugins(clearStatus: Boolean = true) {
         pluginsLoadJob?.cancel()
@@ -1425,16 +1497,24 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 if (pluginsLoadSeq.get() != seq) return@launch
                 if (!isAgyInstalled) {
                     _plugins.update { emptyList() }
+                    refreshPluginConnectedState(emptySet())
                     _pluginStatusMessage.update {
-                        "Plugins & marketplaces are Antigravity-only. Install Antigravity in Engine Hub to manage plugins."
+                        com.androidworkspace.ui.i18n.AppLocalization.tr(
+                            getApplication(),
+                            "Plugins & marketplaces are Antigravity-only. Install Antigravity in Engine Hub to manage plugins.",
+                            "Plugins e marketplaces são exclusivos do Antigravity. Instale o Antigravity no Hub de Motores."
+                        )
                     }
                     return@launch
                 }
                 val result = processManager.executeWithTimeout(30_000L, "plugin", "list", "--json")
                 if (pluginsLoadSeq.get() != seq) return@launch
                 if (result.exitCode == 0) {
-                    _plugins.update { parsePluginListJson(result.stdout) }
+                    val parsed = parsePluginListJson(result.stdout)
+                    _plugins.update { parsed }
+                    refreshPluginConnectedState(parsed.map { it.name }.toSet())
                 } else {
+                    refreshPluginConnectedState(_plugins.value.map { it.name }.toSet())
                     _pluginStatusMessage.update {
                         result.stderr.ifBlank { result.stdout }.ifBlank { "Failed to list plugins (exit ${result.exitCode})" }
                     }
@@ -1456,7 +1536,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun installPlugin(target: String, onComplete: (Boolean) -> Unit = {}) {
         val trimmedTarget = target.trim()
         if (!isValidEcosystemName(trimmedTarget)) {
-            _pluginStatusMessage.update { "Invalid plugin target: must be non-empty, have no spaces, and not start with '-'" }
+            _pluginStatusMessage.update {
+                com.androidworkspace.ui.i18n.AppLocalization.tr(
+                    getApplication(),
+                    "Invalid plugin target: must be non-empty, have no spaces, and not start with '-'",
+                    "Nome inválido: não pode ser vazio, ter espaços ou começar com '-'"
+                )
+            }
             onComplete(false)
             return
         }
@@ -1467,13 +1553,25 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             try {
                 val isAgyInstalled = withContext(Dispatchers.IO) { glibcManager.isEngineInstalled() }
                 if (!isAgyInstalled) {
-                    _pluginStatusMessage.update { "Install Antigravity in Engine Hub to install CLI plugins." }
+                    _pluginStatusMessage.update {
+                        com.androidworkspace.ui.i18n.AppLocalization.tr(
+                            getApplication(),
+                            "Install Antigravity in Engine Hub to install CLI plugins.",
+                            "Instale o Antigravity no Hub de Motores para instalar plugins."
+                        )
+                    }
                     return@launch
                 }
                 val result = processManager.executeWithTimeout(60_000L, "plugin", "install", trimmedTarget)
                 if (result.exitCode == 0) {
                     success = true
-                    _pluginStatusMessage.update { "Installed plugin '$trimmedTarget'" }
+                    _pluginStatusMessage.update {
+                        com.androidworkspace.ui.i18n.AppLocalization.tr(
+                            getApplication(),
+                            "Installed plugin '$trimmedTarget'",
+                            "Plugin '$trimmedTarget' instalado"
+                        )
+                    }
                 } else {
                     _pluginStatusMessage.update {
                         result.stderr.ifBlank { result.stdout }.ifBlank { "Failed to install '$trimmedTarget'" }
@@ -1539,7 +1637,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 val result = processManager.executeWithTimeout(30_000L, "plugin", "uninstall", trimmedName)
                 if (result.exitCode == 0) {
                     success = true
-                    _pluginStatusMessage.update { "Uninstalled plugin '$trimmedName'" }
+                    _pluginStatusMessage.update {
+                        com.androidworkspace.ui.i18n.AppLocalization.tr(
+                            getApplication(),
+                            "Uninstalled plugin '$trimmedName'",
+                            "Plugin '$trimmedName' desinstalado"
+                        )
+                    }
                 } else {
                     _pluginStatusMessage.update {
                         result.stderr.ifBlank { result.stdout }.ifBlank { "Failed to uninstall '$trimmedName'" }
@@ -1942,8 +2046,17 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     }
                     if (item.category == EcosystemConfigCategory.SKILL && file.name == "SKILL.md") {
                         val parent = file.parentFile
-                        if (parent != null && parent.isDirectory && parent.listFiles().isNullOrEmpty()) {
-                            parent.delete()
+                        if (parent != null && parent.isDirectory) {
+                            val homeDir = File(getApplication<Application>().filesDir, "home")
+                            val linkFile = File(homeDir, ".gemini/config/skills/${parent.name}")
+                            runCatching {
+                                if (Files.isSymbolicLink(linkFile.toPath())) {
+                                    Files.deleteIfExists(linkFile.toPath())
+                                }
+                            }
+                            if (parent.listFiles().isNullOrEmpty()) {
+                                parent.delete()
+                            }
                         }
                     }
                     if (file.name.equals("AGENTS.md", ignoreCase = true) && item.scope != "Workspace") {
@@ -1960,13 +2073,57 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 }
             }
             if (result.isSuccess) {
-                _configStatusMessage.update { "Deleted ${item.name}" }
+                _configStatusMessage.update {
+                    com.androidworkspace.ui.i18n.AppLocalization.tr(
+                        getApplication(),
+                        "Deleted ${item.name}",
+                        "Excluído: ${item.name}"
+                    )
+                }
                 loadEcosystemConfigs(clearStatus = false)
                 onComplete(true, null)
             } else {
                 val msg = result.exceptionOrNull()?.message ?: "Failed to delete file"
                 _configStatusMessage.update { msg }
                 onComplete(false, msg)
+            }
+        }
+    }
+
+    fun restoreDefaultWebSkills() {
+        viewModelScope.launch {
+            _isLoadingConfigs.update { true }
+            val result = withContext(Dispatchers.IO) {
+                EnvironmentBootstrapper(getApplication()).deployDefaultWebSkills(forceRestore = true)
+            }
+            if (result.isSuccess) {
+                val count = result.getOrDefault(0)
+                _configStatusMessage.update {
+                    if (count > 0) {
+                        com.androidworkspace.ui.i18n.AppLocalization.tr(
+                            getApplication(),
+                            "Restored $count Antigravity Web skill(s)",
+                            "$count skill(s) do Antigravity Web restaurada(s)"
+                        )
+                    } else {
+                        com.androidworkspace.ui.i18n.AppLocalization.tr(
+                            getApplication(),
+                            "All Antigravity Web skills are already installed",
+                            "Todas as skills do Antigravity Web já estão instaladas"
+                        )
+                    }
+                }
+                loadEcosystemConfigs(clearStatus = false)
+            } else {
+                val err = result.exceptionOrNull()?.message ?: "unknown error"
+                _configStatusMessage.update {
+                    com.androidworkspace.ui.i18n.AppLocalization.tr(
+                        getApplication(),
+                        "Failed to restore Web skills: $err",
+                        "Falha ao restaurar skills Web: $err"
+                    )
+                }
+                _isLoadingConfigs.update { false }
             }
         }
     }

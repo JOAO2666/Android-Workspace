@@ -712,8 +712,76 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            // 3. Scan global and workspace skills so bundled Antigravity Web skills autocomplete via `/`
+            val skillRoots = buildList {
+                add(File(homeDir, ".agents/skills"))
+                add(File(homeDir, ".gemini/config/skills"))
+                val ws = appSettings.activeWorkspace.value
+                if (ws.isNotBlank()) {
+                    add(File(ws, ".agents/skills"))
+                }
+            }
+            for (skillsRoot in skillRoots) {
+                if (!skillsRoot.isDirectory) continue
+                skillsRoot.listFiles()?.sortedBy { it.name }?.forEach { skillDir ->
+                    if (!skillDir.isDirectory || skillDir.name.startsWith(".")) return@forEach
+                    val skillFile = File(skillDir, "SKILL.md")
+                    if (!skillFile.isFile) return@forEach
+                    val meta = extractSkillMetadata(skillFile, skillDir.name)
+                    val safeName = meta.first.trim()
+                    if (safeName.isNotBlank() && safeName.none { it.isWhitespace() || it == '/' }) {
+                        val desc = meta.second.ifBlank { "Skill ($safeName)" }
+                        discovered.putIfAbsent("/$safeName", desc)
+                    }
+                }
+            }
+
             _pluginCommands.value = discovered.entries.map { it.key to it.value }
         }
+    }
+
+    private fun extractSkillMetadata(file: File, fallbackName: String): Pair<String, String> {
+        return runCatching {
+            val lines = file.readLines().take(40)
+            if (lines.firstOrNull()?.trim() != "---") {
+                return@runCatching fallbackName to extractCommandDescription(file)
+            }
+            var name = fallbackName
+            var description = ""
+            var i = 1
+            while (i < lines.size) {
+                val raw = lines[i]
+                val trimmed = raw.trim()
+                if (trimmed == "---") break
+                when {
+                    trimmed.startsWith("name:", ignoreCase = true) -> {
+                        val value = trimmed.substringAfter(":").trim().trim('"', '\'')
+                        if (value.isNotBlank()) name = value
+                    }
+                    trimmed.startsWith("description:", ignoreCase = true) -> {
+                        val inline = trimmed.substringAfter(":").trim()
+                        if (inline == ">" || inline == ">-" || inline == "|" || inline == "|-") {
+                            val parts = mutableListOf<String>()
+                            var j = i + 1
+                            while (j < lines.size) {
+                                val nextRaw = lines[j]
+                                val nextTrimmed = nextRaw.trim()
+                                if (nextTrimmed == "---") break
+                                if (nextRaw.isNotEmpty() && !nextRaw[0].isWhitespace()) break
+                                if (nextTrimmed.isNotEmpty()) parts.add(nextTrimmed)
+                                j++
+                            }
+                            description = parts.joinToString(" ")
+                            i = j - 1
+                        } else {
+                            description = inline.trim('"', '\'')
+                        }
+                    }
+                }
+                i++
+            }
+            name to description
+        }.getOrDefault(fallbackName to "")
     }
 
     private fun extractCommandDescription(file: File): String {

@@ -1372,7 +1372,11 @@ private fun MainTabContent(
                         },
                         isDrawerOpen = isDrawerOpen,
                         onOpenDrawer = onOpenDrawer,
-                        onOpenEngineHub = onOpenEngineHub
+                        onOpenEngineHub = onOpenEngineHub,
+                        onOpenTerminal = {
+                            terminalViewModel.getOrCreateSession()
+                            onSelectTab(AppTab.TERMINAL)
+                        }
                     )
                 }
             }

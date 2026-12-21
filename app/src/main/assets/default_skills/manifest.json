@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "id": "agy-customizations",
+      "files": [
+        "agy-customizations/SKILL.md",
+        "agy-customizations/docs/hooks.md",
+        "agy-customizations/docs/json_configs.md",
+        "agy-customizations/docs/mcp_servers.md",
+        "agy-customizations/docs/plugins.md",
+        "agy-customizations/docs/rules.md",
+        "agy-customizations/docs/skills.md"
+      ]
+    },
+    {
+      "id": "antigravity_guide",
+      "files": [
+        "antigravity_guide/SKILL.md",
+        "antigravity_guide/references/app.md",
+        "antigravity_guide/references/cli.md",
+        "antigravity_guide/references/ide.md",
+        "antigravity_guide/references/plans-and-billing.md",
+        "antigravity_guide/references/sdk.md"
+      ]
+    },
+    {
+      "id": "env-setup",
+      "files": [
+        "env-setup/SKILL.md"
+      ]
+    },
+    {
+      "id": "generative_ui",
+      "files": [
+        "generative_ui/SKILL.md"
+      ]
+    },
+    {
+      "id": "humanizer",
+      "files": [
+        "humanizer/SKILL.md"
+      ]
+    },
+    {
+      "id": "migrate-workflows",
+      "files": [
+        "migrate-workflows/SKILL.md"
+      ]
+    },
+    {
+      "id": "run-workflow",
+      "files": [
+        "run-workflow/SKILL.md"
+      ]
+    },
+    {
+      "id": "web-app-development",
+      "files": [
+        "web-app-development/SKILL.md"
+      ]
+    }
+  ]
+}

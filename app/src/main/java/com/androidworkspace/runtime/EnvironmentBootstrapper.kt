@@ -25,6 +25,9 @@ class EnvironmentBootstrapper(val context: Context) {
         const val AGENTS_ALPINE_ENV_RULE_PATH = ".agents/rules/alpine-environment.md"
         const val GEMINI_MD_FILE = "GEMINI.md"
         const val AGENTS_MD_FILE = "AGENTS.md"
+        const val DEFAULT_SKILLS_ASSET_DIR = "default_skills"
+        const val DEFAULT_SKILLS_MANIFEST = "default_skills/manifest.json"
+        const val SEEDED_WEB_SKILLS_MARKER = ".seeded_web_skills"
 
         val PROGRESS_NARRATION_RULE = """
 ---
@@ -161,6 +164,161 @@ To provide Claude-style real-time transparency and lively user feedback in AgyCo
                 true
             }.getOrDefault(false)
         }
+
+        private fun isSafeRelativeSkillPath(path: String): Boolean {
+            if (path.isBlank() || path.startsWith("/") || path.contains("\\") || path.contains('\u0000')) {
+                return false
+            }
+            return path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+        }
+
+        private fun applyOwnerOnlyDirPermissions(dir: File) {
+            runCatching { android.system.Os.chmod(dir.absolutePath, 0x1C0) }.onFailure {
+                dir.setReadable(true, true)
+                dir.setWritable(true, true)
+                dir.setExecutable(true, true)
+            }
+        }
+
+        private fun applyOwnerOnlyFilePermissions(file: File) {
+            file.setReadable(true, true)
+            file.setWritable(true, true)
+        }
+
+        /**
+         * Seeds bundled Antigravity Web skills into `.agents/skills` (shared across Antigravity,
+         * OpenCode, and Codex) and links them into `.gemini/config/skills` for global CLI discovery.
+         *
+         * When [forceRestore] is false, previously seeded skills are never recreated after deletion
+         * and existing user edits are preserved. When [forceRestore] is true, deleted skills are
+         * recreated and missing supporting files are restored without overwriting edited SKILL.md files.
+         */
+        internal fun seedSkillsToDirectories(
+            agentsSkillsDir: File,
+            geminiConfigSkillsDir: File,
+            skillFilesById: Map<String, Map<String, ByteArray>>,
+            forceRestore: Boolean = false
+        ): Int {
+            if (!agentsSkillsDir.exists()) agentsSkillsDir.mkdirs()
+            if (!geminiConfigSkillsDir.exists()) geminiConfigSkillsDir.mkdirs()
+            applyOwnerOnlyDirPermissions(agentsSkillsDir)
+            applyOwnerOnlyDirPermissions(geminiConfigSkillsDir)
+
+            val markerFile = File(agentsSkillsDir, SEEDED_WEB_SKILLS_MARKER)
+            val seededIds = linkedSetOf<String>()
+            if (markerFile.exists() && markerFile.isFile) {
+                runCatching {
+                    markerFile.readLines(Charsets.UTF_8)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .forEach { seededIds.add(it) }
+                }
+            }
+
+            var seededCount = 0
+            var markerChanged = false
+            val agentsCanonical = runCatching { agentsSkillsDir.canonicalFile }.getOrDefault(agentsSkillsDir)
+
+            for ((skillId, relFiles) in skillFilesById) {
+                if (!isSafeRelativeSkillPath(skillId) || skillId.contains('/')) continue
+                val skillDir = File(agentsCanonical, skillId)
+                val skillMd = File(skillDir, "SKILL.md")
+                val alreadyExists = skillMd.exists() && skillMd.isFile
+                val wasPreviouslySeeded = skillId in seededIds
+
+                val shouldWriteAll = !alreadyExists && (forceRestore || !wasPreviouslySeeded)
+                val shouldBackfillMissingDocs = alreadyExists && forceRestore
+
+                if (!shouldWriteAll && !shouldBackfillMissingDocs) {
+                    continue
+                }
+
+                var wroteAnyForSkill = false
+                if (!skillDir.exists()) {
+                    skillDir.mkdirs()
+                    applyOwnerOnlyDirPermissions(skillDir)
+                }
+
+                for ((relPath, bytes) in relFiles) {
+                    if (!isSafeRelativeSkillPath(relPath)) continue
+                    val targetFile = File(skillDir, relPath)
+                    val targetCanonical = runCatching { targetFile.canonicalPath }.getOrNull() ?: continue
+                    val skillPrefix = skillDir.canonicalPath.let {
+                        if (it.endsWith(File.separator)) it else it + File.separator
+                    }
+                    if (!targetCanonical.startsWith(skillPrefix)) continue
+
+                    if (shouldBackfillMissingDocs && targetFile.exists()) continue
+                    if (!shouldWriteAll && targetFile.exists()) continue
+
+                    targetFile.parentFile?.let { parent ->
+                        if (!parent.exists()) {
+                            parent.mkdirs()
+                            applyOwnerOnlyDirPermissions(parent)
+                        }
+                    }
+                    targetFile.writeBytes(bytes)
+                    applyOwnerOnlyFilePermissions(targetFile)
+                    wroteAnyForSkill = true
+                }
+
+                if (wroteAnyForSkill && shouldWriteAll) {
+                    seededCount++
+                }
+
+                if (skillMd.exists()) {
+                    ensureGlobalSkillLink(skillDir, File(geminiConfigSkillsDir, skillId), relFiles)
+                    if (seededIds.add(skillId)) {
+                        markerChanged = true
+                    }
+                }
+            }
+
+            if (markerChanged) {
+                runCatching {
+                    markerFile.writeText(seededIds.joinToString("\n") + "\n", Charsets.UTF_8)
+                    applyOwnerOnlyFilePermissions(markerFile)
+                }
+            }
+
+            return seededCount
+        }
+
+        private fun ensureGlobalSkillLink(
+            sourceSkillDir: File,
+            linkFile: File,
+            relFiles: Map<String, ByteArray>
+        ) {
+            val linkPath = linkFile.toPath()
+            if (java.nio.file.Files.isSymbolicLink(linkPath)) {
+                val targetExists = runCatching { java.nio.file.Files.exists(linkPath) }.getOrDefault(false)
+                if (targetExists) return
+                runCatching { java.nio.file.Files.deleteIfExists(linkPath) }
+            } else if (linkFile.exists()) {
+                return
+            }
+
+            val symlinkOk = runCatching {
+                java.nio.file.Files.createSymbolicLink(linkPath, sourceSkillDir.toPath())
+                true
+            }.getOrDefault(false)
+
+            if (!symlinkOk) {
+                // Fallback for filesystems that disallow symlinks
+                runCatching {
+                    linkFile.mkdirs()
+                    applyOwnerOnlyDirPermissions(linkFile)
+                    for ((relPath, bytes) in relFiles) {
+                        if (!isSafeRelativeSkillPath(relPath)) continue
+                        val copyTarget = File(linkFile, relPath)
+                        if (copyTarget.exists()) continue
+                        copyTarget.parentFile?.mkdirs()
+                        copyTarget.writeBytes(bytes)
+                        applyOwnerOnlyFilePermissions(copyTarget)
+                    }
+                }
+            }
+        }
     }
 
     val homeDir: File = File(context.filesDir, "home")
@@ -276,8 +434,56 @@ To provide Claude-style real-time transparency and lively user feedback in AgyCo
             deployProgressNarrationRule().onFailure { e ->
                 Log.w(TAG, "Failed deploying progress narration rule: ${e.message}")
             }
+
+            // 6. Seed bundled Antigravity Web built-in skills into ~/.agents/skills (non-destructive)
+            deployDefaultWebSkills(forceRestore = false).onFailure { e ->
+                Log.w(TAG, "Failed deploying default Antigravity Web skills: ${e.message}")
+            }
             Unit
         }
+    }
+
+    /**
+     * Reads bundled skills listed in `assets/default_skills/manifest.json` and seeds them into
+     * `~/.agents/skills/` (shared across Antigravity, OpenCode, and Codex) with global discovery
+     * links in `~/.gemini/config/skills/`.
+     */
+    fun deployDefaultWebSkills(forceRestore: Boolean = false): Result<Int> = runCatching {
+        val manifestText = context.assets.open(DEFAULT_SKILLS_MANIFEST).bufferedReader(Charsets.UTF_8).use {
+            it.readText()
+        }
+        val manifestJson = org.json.JSONObject(manifestText)
+        val skillsArray = manifestJson.optJSONArray("skills") ?: return@runCatching 0
+        val skillFilesById = LinkedHashMap<String, Map<String, ByteArray>>()
+        for (i in 0 until skillsArray.length()) {
+            val skillObj = skillsArray.optJSONObject(i) ?: continue
+            val skillId = skillObj.optString("id").trim()
+            if (skillId.isEmpty() || !isSafeRelativeSkillPath(skillId) || skillId.contains('/')) continue
+            val filesArray = skillObj.optJSONArray("files") ?: continue
+            val relFiles = LinkedHashMap<String, ByteArray>()
+            for (j in 0 until filesArray.length()) {
+                val assetRelPath = filesArray.optString(j).trim()
+                val prefix = "$skillId/"
+                if (!assetRelPath.startsWith(prefix)) continue
+                val innerRelPath = assetRelPath.removePrefix(prefix)
+                if (!isSafeRelativeSkillPath(innerRelPath)) continue
+                val bytes = context.assets.open("$DEFAULT_SKILLS_ASSET_DIR/$assetRelPath").use { input ->
+                    input.readBytes()
+                }
+                relFiles[innerRelPath] = bytes
+            }
+            if (relFiles.isNotEmpty()) {
+                skillFilesById[skillId] = relFiles
+            }
+        }
+        val count = seedSkillsToDirectories(
+            agentsSkillsDir = File(homeDir, ".agents/skills"),
+            geminiConfigSkillsDir = File(homeDir, ".gemini/config/skills"),
+            skillFilesById = skillFilesById,
+            forceRestore = forceRestore
+        )
+        Log.i(TAG, "Default Antigravity Web skills check complete (seeded=$count, forceRestore=$forceRestore)")
+        count
     }
 
     /**

@@ -124,4 +124,58 @@ class EnvironmentBootstrapperTest {
         assertTrue("Canonical .agents/rules/progress-narration.md must remain", File(rootDir, EnvironmentBootstrapper.AGENTS_RULE_PATH).exists())
         assertTrue("Canonical .agents/rules/alpine-environment.md must remain", File(rootDir, EnvironmentBootstrapper.AGENTS_ALPINE_ENV_RULE_PATH).exists())
     }
+
+    @Test
+    fun testSeedSkillsToDirectories_initialSeedPreservesEditsAndDeletes() {
+        val agentsSkills = tempFolder.newFolder("agents_skills")
+        val geminiSkills = tempFolder.newFolder("gemini_skills")
+        val bundle = mapOf(
+            "humanizer" to mapOf("SKILL.md" to "---\nname: humanizer\n---\n# Original\n".toByteArray()),
+            "antigravity_guide" to mapOf(
+                "SKILL.md" to "---\nname: antigravity_guide\n---\n# Guide\n".toByteArray(),
+                "references/cli.md" to "# CLI\n".toByteArray()
+            )
+        )
+
+        val firstCount = EnvironmentBootstrapper.seedSkillsToDirectories(agentsSkills, geminiSkills, bundle, forceRestore = false)
+        assertEquals(2, firstCount)
+        assertTrue(File(agentsSkills, "humanizer/SKILL.md").exists())
+        assertTrue(File(agentsSkills, "antigravity_guide/references/cli.md").exists())
+        assertTrue(File(geminiSkills, "humanizer/SKILL.md").exists())
+
+        // User edits humanizer and deletes antigravity_guide
+        File(agentsSkills, "humanizer/SKILL.md").writeText("# Custom edit\n")
+        File(agentsSkills, "antigravity_guide").deleteRecursively()
+
+        // Normal startup seeding must NOT overwrite user edit or recreate deleted skill
+        val secondCount = EnvironmentBootstrapper.seedSkillsToDirectories(agentsSkills, geminiSkills, bundle, forceRestore = false)
+        assertEquals(0, secondCount)
+        assertEquals("# Custom edit\n", File(agentsSkills, "humanizer/SKILL.md").readText())
+        assertFalse(File(agentsSkills, "antigravity_guide/SKILL.md").exists())
+
+        // Restore action recreates deleted skill without clobbering edited SKILL.md
+        val restoreCount = EnvironmentBootstrapper.seedSkillsToDirectories(agentsSkills, geminiSkills, bundle, forceRestore = true)
+        assertEquals(1, restoreCount)
+        assertEquals("# Custom edit\n", File(agentsSkills, "humanizer/SKILL.md").readText())
+        assertTrue(File(agentsSkills, "antigravity_guide/SKILL.md").exists())
+        assertTrue(File(agentsSkills, "antigravity_guide/references/cli.md").exists())
+    }
+
+    @Test
+    fun testSeedSkillsToDirectories_rejectsPathTraversal() {
+        val agentsSkills = tempFolder.newFolder("safe_agents")
+        val geminiSkills = tempFolder.newFolder("safe_gemini")
+        val maliciousBundle = mapOf(
+            "../escape" to mapOf("SKILL.md" to "bad".toByteArray()),
+            "valid-skill" to mapOf(
+                "SKILL.md" to "ok".toByteArray(),
+                "../evil.txt" to "bad".toByteArray()
+            )
+        )
+        val count = EnvironmentBootstrapper.seedSkillsToDirectories(agentsSkills, geminiSkills, maliciousBundle)
+        assertEquals(1, count)
+        assertTrue(File(agentsSkills, "valid-skill/SKILL.md").exists())
+        assertFalse(File(agentsSkills.parentFile, "escape").exists())
+        assertFalse(File(agentsSkills, "evil.txt").exists())
+    }
 }

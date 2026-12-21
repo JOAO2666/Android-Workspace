@@ -136,7 +136,8 @@ fun SettingsScreen(
     onOpenAlpineCommand: (AlpineQuickCommand) -> Unit = {},
     openOpenCodeLogin: Boolean = false,
     onOpenCodeLoginHandled: () -> Unit = {},
-    onOpenEngineHub: () -> Unit = {}
+    onOpenEngineHub: () -> Unit = {},
+    onOpenTerminal: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val permissionMode by settingsViewModel.permissionMode.collectAsState()
@@ -2018,6 +2019,10 @@ fun SettingsScreen(
     if (showMcpServersSheet) {
         McpServersSheet(
             settingsViewModel = settingsViewModel,
+            onOpenTerminalFallback = {
+                showMcpServersSheet = false
+                onOpenTerminal()
+            },
             onDismiss = { showMcpServersSheet = false }
         )
     }
@@ -2025,6 +2030,10 @@ fun SettingsScreen(
     if (showPluginsSheet) {
         PluginsSheet(
             settingsViewModel = settingsViewModel,
+            onOpenTerminalFallback = {
+                showPluginsSheet = false
+                onOpenTerminal()
+            },
             onDismiss = { showPluginsSheet = false }
         )
     }
