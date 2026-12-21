@@ -1507,7 +1507,13 @@ class StreamJsonManager private constructor(
                         val transcriptFile: File? = _conversationId.value?.takeIf { cid ->
                             cid.isNotBlank() && !cid.contains("..") && !cid.contains("/") && !cid.contains("\\")
                         }?.let { cid ->
-                            File(bootstrapper.homeDir, ".gemini/antigravity-cli/brain/$cid/.system_generated/logs/transcript.jsonl")
+                            val logsDir = File(bootstrapper.homeDir, ".gemini/antigravity-cli/brain/$cid/.system_generated/logs")
+                            val fullFile = File(logsDir, "transcript_full.jsonl")
+                            if (fullFile.exists() && fullFile.length() > 0L) {
+                                fullFile
+                            } else {
+                                File(logsDir, "transcript.jsonl")
+                            }
                         }
                         val diskThinking = if (transcriptFile != null && transcriptFile.exists()) {
                             SubagentTranscriptReader.readSubagentThinkingSync(transcriptFile).ifEmpty { null }

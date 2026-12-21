@@ -240,14 +240,17 @@ class MainActivity : ComponentActivity() {
                     darkTheme = darkTheme,
                     themePalette = AppThemePalette.fromId(themePaletteId)
                 ) {
-                    AppRoot(
-                        chatViewModel = chatViewModel,
-                        terminalViewModel = terminalViewModel,
-                        workspacesViewModel = workspacesViewModel,
-                        settingsViewModel = settingsViewModel,
-                        setupViewModel = setupViewModel,
-                        todoViewModel = todoViewModel
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AppRoot(
+                            chatViewModel = chatViewModel,
+                            terminalViewModel = terminalViewModel,
+                            workspacesViewModel = workspacesViewModel,
+                            settingsViewModel = settingsViewModel,
+                            setupViewModel = setupViewModel,
+                            todoViewModel = todoViewModel
+                        )
+                        com.androidworkspace.ui.chat.MathJaxEngineHost()
+                    }
                 }
             }
         }

@@ -116,6 +116,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import com.androidworkspace.ui.i18n.AppLocalization
 import com.androidworkspace.ui.i18n.t
 import kotlinx.coroutines.Dispatchers
@@ -222,7 +223,7 @@ fun MessageBubble(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                items(parsed.images, key = { it.rawPath }) { attachment ->
+                                itemsIndexed(parsed.images, key = { idx, attachment -> "${attachment.rawPath}#$idx" }) { _, attachment ->
                                     UserImageThumbTile(attachment = attachment)
                                 }
                             }

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.withLink
 import com.androidworkspace.service.ChatLogger
 import androidx.compose.foundation.Image
@@ -936,6 +937,16 @@ internal fun findStreamingSplitIndex(raw: String): Int {
                         j++
                     }
 
+                    if (inDoubleDollar && (
+                            rawLine.contains("<truncated ", ignoreCase = true) ||
+                                line.startsWith("# ") ||
+                                line.startsWith("## ") ||
+                                line.startsWith("### ")
+                            )
+                    ) {
+                        inDoubleDollar = false
+                    }
+
                     if (i + 1 < len && raw[i] == '\n' && raw[i + 1] == '\n' && !inDoubleDollar && !inBracket) {
                         var end = i + 2
                         while (end < len && raw[end] == '\n') {
@@ -1774,29 +1785,16 @@ private fun MarkdownLineOrMath(
     val useKaTeX = !isStreaming && remember(mathSegments) { needsRichKaTeXWebView(mathSegments) }
     if (useKaTeX) {
         KaTeXInlineParagraphView(
+            rawText = rawText,
             segments = mathSegments,
+            style = style,
+            fontStyle = fontStyle,
             textColor = color,
+            primaryColor = primaryColor,
             codeTextColor = codeColor,
             codeBgColor = codeBg,
-            fontSizeSp = if (style.fontSize.value > 0f) style.fontSize.value else 16f,
-            isItalic = fontStyle == FontStyle.Italic,
-            modifier = modifier,
-            fallbackContent = {
-                ClickableMarkdownText(
-                    annotated = buildInlineMarkdown(
-                        text = rawText,
-                        primaryColor = primaryColor,
-                        codeColor = codeColor,
-                        codeBg = codeBg,
-                        linkInteractionListener = linkListener
-                    ),
-                    style = style,
-                    fontStyle = fontStyle,
-                    color = color,
-                    context = context,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            linkInteractionListener = linkListener,
+            modifier = modifier
         )
     } else {
         ClickableMarkdownText(
@@ -2227,13 +2225,21 @@ private fun matchMarkdownLinkAt(text: String, start: Int): Triple<Int, String, S
     return Triple(k + 1, label, url)
 }
 
+internal data class InlineMathPlaceholderSpec(
+    val id: String,
+    val latex: String,
+    val altText: String
+)
+
 private fun AnnotatedString.Builder.appendInlineMarkdown(
     text: String,
     primaryColor: Color,
     codeColor: Color,
     codeBg: Color,
     linkInteractionListener: LinkInteractionListener?,
-    depth: Int
+    depth: Int,
+    richMathLatexSet: Set<String> = emptySet(),
+    mathPlaceholders: MutableList<InlineMathPlaceholderSpec>? = null
 ) {
     if (depth > 6) {
         append(decodeBasicHtmlEntities(text))
@@ -2281,7 +2287,23 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
         val mathMatch = matchInlineMathAt(text, i)
         if (mathMatch != null) {
             flushPlain()
-            appendInlineLatexToAnnotatedString(this, mathMatch.second)
+            val latex = mathMatch.second
+            if (mathPlaceholders != null && latex in richMathLatexSet) {
+                val id = "math_${mathPlaceholders.size}"
+                val altText = buildAnnotatedString {
+                    appendInlineLatexToAnnotatedString(this, latex)
+                }.text.ifBlank { latex }
+                mathPlaceholders.add(
+                    InlineMathPlaceholderSpec(
+                        id = id,
+                        latex = latex,
+                        altText = altText
+                    )
+                )
+                appendInlineContent(id, altText)
+            } else {
+                appendInlineLatexToAnnotatedString(this, latex)
+            }
             i = mathMatch.first
             continue
         }
@@ -2319,7 +2341,9 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
                         codeColor = codeColor,
                         codeBg = codeBg,
                         linkInteractionListener = linkInteractionListener,
-                        depth = depth + 1
+                        depth = depth + 1,
+                        richMathLatexSet = richMathLatexSet,
+                        mathPlaceholders = mathPlaceholders
                     )
                 }
                 i = endExclusive
@@ -2359,7 +2383,9 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
                         codeColor = codeColor,
                         codeBg = codeBg,
                         linkInteractionListener = linkInteractionListener,
-                        depth = depth + 1
+                        depth = depth + 1,
+                        richMathLatexSet = richMathLatexSet,
+                        mathPlaceholders = mathPlaceholders
                     )
                     pop()
                     i = closeIdx + delim.length
@@ -2376,6 +2402,34 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
         i++
     }
     flushPlain()
+}
+
+/**
+ * Converts markdown inline styling and inline LaTeX math to an AnnotatedString, emitting
+ * Compose inline content placeholders for formulas present in [richMathLatexSet].
+ */
+internal fun buildInlineMarkdownWithMath(
+    text: String,
+    primaryColor: Color,
+    codeColor: Color,
+    codeBg: Color,
+    richMathLatexSet: Set<String>,
+    linkInteractionListener: LinkInteractionListener? = null
+): Pair<AnnotatedString, List<InlineMathPlaceholderSpec>> {
+    val placeholders = mutableListOf<InlineMathPlaceholderSpec>()
+    val annotated = buildAnnotatedString {
+        appendInlineMarkdown(
+            text = text,
+            primaryColor = primaryColor,
+            codeColor = codeColor,
+            codeBg = codeBg,
+            linkInteractionListener = linkInteractionListener,
+            depth = 0,
+            richMathLatexSet = richMathLatexSet,
+            mathPlaceholders = placeholders
+        )
+    }
+    return annotated to placeholders
 }
 
 /**

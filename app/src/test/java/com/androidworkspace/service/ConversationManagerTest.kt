@@ -246,4 +246,40 @@ class ConversationManagerTest {
         assertEquals(4, ids.size)
         assertEquals("Expected all timeline item IDs to be unique, got $ids", ids.size, ids.distinct().size)
     }
+
+    @Test
+    fun testResolveFullTranscriptFilePrefersFullAndFallsBackToCompact() {
+        val convDir = Files.createTempDirectory("conv_full_test").toFile()
+        try {
+            val logsDir = File(convDir, ".system_generated/logs")
+            logsDir.mkdirs()
+            val compactFile = File(logsDir, "transcript.jsonl")
+            compactFile.writeText(
+                """{"step_index":1,"type":"PLANNER_RESPONSE","content":"MgL/2 =\n<truncated 9319 bytes>\nplano xy"}"""
+            )
+
+            // 1. When transcript_full.jsonl is absent, fall back to compact transcript.jsonl
+            assertEquals(compactFile.canonicalFile, ConversationManager.resolveFullTranscriptFile(convDir))
+
+            // 2. When transcript_full.jsonl exists but is empty, still fall back to non-empty compact transcript.jsonl
+            val fullFile = File(logsDir, "transcript_full.jsonl")
+            fullFile.writeText("")
+            assertEquals(compactFile.canonicalFile, ConversationManager.resolveFullTranscriptFile(convDir))
+
+            // 3. When transcript_full.jsonl has content, prefer it over truncated compact transcript.jsonl
+            fullFile.writeText(
+                """{"step_index":1,"type":"PLANNER_RESPONSE","content":"MgL/2 = \\frac{1}{2} I \\omega^2"}"""
+            )
+            val resolved = ConversationManager.resolveFullTranscriptFile(convDir)
+            assertEquals(fullFile.canonicalFile, resolved)
+
+            val loaded = ConversationManager.parseTranscriptMessages(resolved!!)
+            assertEquals(1, loaded.size)
+            val agent = loaded.first() as com.androidworkspace.model.ChatMessage.Agent
+            assertEquals(false, agent.content.contains("<truncated"))
+            assertEquals(true, agent.content.contains("I \\omega^2"))
+        } finally {
+            convDir.deleteRecursively()
+        }
+    }
 }

@@ -282,22 +282,110 @@ class MathParserTest {
     }
 
     @Test
-    fun testBuildInlineMathHtml_emphasisAcrossKaTeX() {
-        val segs = parseInlineMathSegments("*Calcule \$\\frac{1}{2}\$ agora*")
-        val html = buildInlineMathHtml(
-            segments = segs,
-            textColorHex = "#FFFFFF",
-            codeColorHex = "#00FFFF",
-            codeBgRgba = "rgba(0,0,0,0.500)",
-            fontSizeSp = 16f,
-            isItalic = false,
-            containerWidthCss = 300
+    fun testBuildInlineMarkdownWithMath_emphasisAcrossMathPlaceholder() {
+        val raw = "*Calcule \$\\frac{1}{2}\$ agora*"
+        val (annotated, placeholders) = buildInlineMarkdownWithMath(
+            text = raw,
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray,
+            richMathLatexSet = setOf("\\frac{1}{2}")
         )
+        assertEquals(1, placeholders.size)
+        assertEquals("\\frac{1}{2}", placeholders[0].latex)
+        assertEquals("1/2", placeholders[0].altText)
+        assertFalse(annotated.text.contains("*Calcule"))
+        assertFalse(annotated.text.contains("agora*"))
         assertTrue(
-            html.contains("""<em>Calcule <span class="km" data-tex="\frac{1}{2}">\frac{1}{2}</span> agora</em>""")
+            annotated.spanStyles.any {
+                it.start == 0 && it.end == annotated.text.length &&
+                    it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic
+            }
         )
-        assertFalse(html.contains("*Calcule"))
-        assertFalse(html.contains("agora*"))
+
+        val (fallbackAnnotated, fallbackPlaceholders) = buildInlineMarkdownWithMath(
+            text = raw,
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray,
+            richMathLatexSet = emptySet()
+        )
+        assertTrue(fallbackPlaceholders.isEmpty())
+        assertEquals("Calcule 1/2 agora", fallbackAnnotated.text)
+    }
+
+    @Test
+    fun testBuildMathJaxRendererHtml_configuration() {
+        val html = buildMathJaxRendererHtml()
+        assertTrue(html.contains("tex-svg-full.js"))
+        assertTrue(html.contains("fontCache: 'none'"))
+        assertTrue(html.contains("AndroidMathBridge"))
+        assertTrue(html.contains("window.renderFormula"))
+        assertFalse(html.contains("'physics'"))
+        assertFalse(html.contains("\"physics\""))
+        assertFalse(html.contains("setAttribute('stroke'"))
+    }
+
+    @Test
+    fun testOrphanedDoubleDollar_withTruncationMarkerDoesNotInvertFormulas() {
+        val sample = """
+            3. **Substituí I = 1/3ML² e isolei ω:**
+            $$
+            MgL/2 =
+            <truncated 9319 bytes>
+            plano ${'$'}xy${'$'}, com lado ${'$'}L = 2,00 m${'$'}.
+            - O eixo ${'$'}z${'$'} é perpendicular ao plano do quadrado.
+            **Resolução:**
+            1. **Escrevi a fórmula do momento de inércia:**
+            $$
+            I_z = m_1 r_1^2 + m_2 r_2^2 + m_3 r_3^2 + m_4 r_4^2
+            $$
+            onde ${'$'}r_i${'$'} é a distância perpendicular de cada partícula.
+            $$
+            r_1 = L = 2,00\text{ m} \implies r_1^2 = 4,00\text{ m}^2
+            $$
+        """.trimIndent()
+
+        val blocks = splitTextIntoMathBlocks(sample)
+        val mathBlocks = blocks.filterIsInstance<ParsedMathBlock.DisplayMath>()
+        val textBlocks = blocks.filterIsInstance<ParsedMathBlock.Text>()
+
+        assertEquals(2, mathBlocks.size)
+        assertTrue(mathBlocks[0].latex.startsWith("I_z = m_1 r_1^2"))
+        assertTrue(mathBlocks[1].latex.startsWith("r_1 = L = 2,00"))
+        assertTrue(textBlocks.any { it.text.contains("**Resolução:**") })
+        assertTrue(textBlocks.any { it.text.contains("onde \$r_i\$") })
+        assertTrue(mathBlocks.none { it.latex.contains("<truncated") || it.latex.contains("**Resolução:**") })
+    }
+
+    @Test
+    fun testOrphanedDelimiters_withoutTruncationKeepValidMultiLineMath() {
+        val orphanedDollar = "Intro\n$$\nEste é um parágrafo normal de texto explicativo.\n\nOutro trecho com várias palavras.\n$$\nE = mc^2\n$$"
+        val blocks = splitTextIntoMathBlocks(orphanedDollar)
+        val mathBlocks = blocks.filterIsInstance<ParsedMathBlock.DisplayMath>()
+        assertEquals(1, mathBlocks.size)
+        assertEquals("E = mc^2", mathBlocks[0].latex)
+
+        val orphanedBracket = "Intro\n\\[\n# Título\nTexto explicativo aqui.\n\\[\nF = ma\n\\]"
+        val bracketBlocks = splitTextIntoMathBlocks(orphanedBracket)
+        val bracketMath = bracketBlocks.filterIsInstance<ParsedMathBlock.DisplayMath>()
+        assertEquals(1, bracketMath.size)
+        assertEquals("F = ma", bracketMath[0].latex)
+
+        val validMultiLine = "$$\nx = 1\n\ny = 2\n$$"
+        val validBlocks = splitTextIntoMathBlocks(validMultiLine)
+        assertEquals(1, validBlocks.size)
+        assertTrue(validBlocks[0] is ParsedMathBlock.DisplayMath)
+
+        val validAligned = "$$\n\\begin{aligned}\na &= b \\\\\n\nc &= d\n\\end{aligned}\n$$"
+        val alignedBlocks = splitTextIntoMathBlocks(validAligned)
+        assertEquals(1, alignedBlocks.size)
+        assertTrue(alignedBlocks[0] is ParsedMathBlock.DisplayMath)
+
+        val validCases = "$$\nf(x) = \\begin{cases}\n1 & x > 0 \\\\\n0 & x \\le 0\n\\end{cases}\n$$"
+        val casesBlocks = splitTextIntoMathBlocks(validCases)
+        assertEquals(1, casesBlocks.size)
+        assertTrue(casesBlocks[0] is ParsedMathBlock.DisplayMath)
     }
 
     @Test
@@ -313,5 +401,11 @@ class MathParserTest {
 
         val closedBracket = "Inicio\n\n\\[\na = 1\n\nb = 2\n\\]\n\nFim"
         assertEquals(closedBracket.indexOf("Fim"), findStreamingSplitIndex(closedBracket))
+
+        val truncatedRecovery = "Intro\n\n$$\nMgL/2 =\n<truncated 100 bytes>\n\nDepois"
+        assertEquals(truncatedRecovery.indexOf("Depois"), findStreamingSplitIndex(truncatedRecovery))
+
+        val headingRecovery = "Intro\n\n$$\n# Questão 2\n\nCorpo"
+        assertEquals(headingRecovery.indexOf("Corpo"), findStreamingSplitIndex(headingRecovery))
     }
 }

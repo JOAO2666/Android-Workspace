@@ -60,13 +60,58 @@ private fun looksLikeCurrencySpan(inner: String): Boolean {
     return false
 }
 
+private val HEADING_LINE_REGEX = Regex("""^\s*#{1,6}\s+""")
+private val BLANK_LINE_REGEX = Regex("""\n[ \t]*\n""")
+private val THREE_PROSE_WORDS_REGEX = Regex("""[\p{L}]{2,}\s+[\p{L}]{2,}\s+[\p{L}]{2,}""")
+private val TEXT_CMD_STRIP_REGEX = Regex("""\\(?:text|textbf|textit|textrm|textsf|texttt|mbox|operatorname)\{[^{}]*\}""")
+
+/**
+ * Validates that a candidate `$$ ... $$` or `\[ ... \]` body is genuine display math rather
+ * than prose accidentally captured between an orphaned delimiter (e.g. from truncation) and the
+ * opening delimiter of a later formula.
+ */
+internal fun isValidDisplayMathBody(rawBody: String): Boolean {
+    if (rawBody.isBlank()) return false
+    if (rawBody.contains("<truncated ", ignoreCase = true)) return false
+    if (rawBody.contains("**")) return false
+
+    var i = 0
+    val len = rawBody.length
+    while (i < len) {
+        val ch = rawBody[i]
+        if (ch == '\\' && i + 1 < len) {
+            i += 2
+            continue
+        }
+        if (ch == '$') {
+            return false
+        }
+        i++
+    }
+
+    val lines = rawBody.lines()
+    for (line in lines) {
+        if (HEADING_LINE_REGEX.containsMatchIn(line)) return false
+        if (line.trimStart().startsWith("```")) return false
+    }
+
+    val trimmed = rawBody.trim()
+    if (BLANK_LINE_REGEX.containsMatchIn(trimmed) && !trimmed.contains("\\begin{")) {
+        val stripped = TEXT_CMD_STRIP_REGEX.replace(trimmed, " ")
+        if (stripped.lines().any { THREE_PROSE_WORDS_REGEX.containsMatchIn(it) }) {
+            return false
+        }
+    }
+    return true
+}
+
 /**
  * Splits text into alternating plain text blocks and display LaTeX/MathJax math blocks.
  * Supports:
  * - `$$ ... $$` (single-line and multi-line)
  * - `\[ ... \]` (single-line and multi-line)
  * - Standalone `\begin{env} ... \end{env}` for standard math environments
- * Respects inline code spans (`...`) on single lines.
+ * Respects inline code spans (`...`) on single lines and guards against orphaned delimiters.
  */
 fun splitTextIntoMathBlocks(text: String): List<ParsedMathBlock> {
     if (!text.contains("$$") && !text.contains("\\[") && !text.contains("\\begin{")) {
@@ -118,12 +163,20 @@ fun splitTextIntoMathBlocks(text: String): List<ParsedMathBlock> {
             if (ch == '$' && i + 1 < len && text[i + 1] == '$') {
                 val closeIdx = findClosingDoubleDollar(text, i + 2)
                 if (closeIdx >= 0) {
-                    val latex = text.substring(i + 2, closeIdx).trim()
-                    if (latex.isNotEmpty()) {
-                        flushText()
-                        result.add(ParsedMathBlock.DisplayMath(latex))
-                        i = closeIdx + 2
-                        // Consume single trailing newline right after display math block
+                    val rawInner = text.substring(i + 2, closeIdx)
+                    if (isValidDisplayMathBody(rawInner)) {
+                        val latex = rawInner.trim()
+                        if (latex.isNotEmpty()) {
+                            flushText()
+                            result.add(ParsedMathBlock.DisplayMath(latex))
+                            i = closeIdx + 2
+                            // Consume single trailing newline right after display math block
+                            if (i < len && text[i] == '\n') i++
+                            continue
+                        }
+                    } else {
+                        // Orphaned opening $$: skip it so subsequent prose and valid $$ ... $$ stay in phase
+                        i += 2
                         if (i < len && text[i] == '\n') i++
                         continue
                     }
@@ -134,11 +187,19 @@ fun splitTextIntoMathBlocks(text: String): List<ParsedMathBlock> {
             if (ch == '\\' && i + 1 < len && text[i + 1] == '[') {
                 val closeIdx = findClosingBracketMath(text, i + 2)
                 if (closeIdx >= 0) {
-                    val latex = text.substring(i + 2, closeIdx).trim()
-                    if (latex.isNotEmpty()) {
-                        flushText()
-                        result.add(ParsedMathBlock.DisplayMath(latex))
-                        i = closeIdx + 2
+                    val rawInner = text.substring(i + 2, closeIdx)
+                    if (isValidDisplayMathBody(rawInner)) {
+                        val latex = rawInner.trim()
+                        if (latex.isNotEmpty()) {
+                            flushText()
+                            result.add(ParsedMathBlock.DisplayMath(latex))
+                            i = closeIdx + 2
+                            if (i < len && text[i] == '\n') i++
+                            continue
+                        }
+                    } else {
+                        // Orphaned opening \[: skip it so subsequent prose and valid \[ ... \] stay in phase
+                        i += 2
                         if (i < len && text[i] == '\n') i++
                         continue
                     }

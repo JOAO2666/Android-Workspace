@@ -128,7 +128,7 @@ class ConversationManager(private val context: Context) {
     suspend fun exportTranscriptMarkdown(conversationId: String): String = withContext(Dispatchers.IO) {
         val dir = resolveConversationDir(conversationId)
             ?: return@withContext "# Conversation\n\nNo transcript found."
-        val transcriptFile = resolveTranscriptFile(dir)
+        val transcriptFile = resolveFullTranscriptFile(dir)
             ?: return@withContext "# Conversation $conversationId\n\nNo transcript found."
 
         val sb = StringBuilder()
@@ -174,7 +174,7 @@ class ConversationManager(private val context: Context) {
      */
     suspend fun loadConversationMessages(conversationId: String): List<ChatMessage> = withContext(Dispatchers.IO) {
         val dir = resolveConversationDir(conversationId) ?: return@withContext emptyList()
-        val transcriptFile = resolveTranscriptFile(dir) ?: return@withContext emptyList()
+        val transcriptFile = resolveFullTranscriptFile(dir) ?: return@withContext emptyList()
         parseTranscriptMessages(transcriptFile)
     }
 
@@ -183,7 +183,7 @@ class ConversationManager(private val context: Context) {
      */
     suspend fun getTranscriptFingerprint(conversationId: String): Pair<Long, Long>? = withContext(Dispatchers.IO) {
         val dir = resolveConversationDir(conversationId) ?: return@withContext null
-        val transcriptFile = resolveTranscriptFile(dir) ?: return@withContext null
+        val transcriptFile = resolveFullTranscriptFile(dir) ?: return@withContext null
         transcriptFile.length() to transcriptFile.lastModified()
     }
 
@@ -197,7 +197,7 @@ class ConversationManager(private val context: Context) {
         var bestId: String? = null
         var bestModified = sinceMs - 1L
         for (dir in dirs) {
-            val transcript = resolveTranscriptFile(dir) ?: continue
+            val transcript = resolveFullTranscriptFile(dir) ?: continue
             val modified = transcript.lastModified()
             if (modified > bestModified) {
                 bestModified = modified
@@ -226,9 +226,7 @@ class ConversationManager(private val context: Context) {
     }
 
     companion object {
-        private fun resolveTranscriptFile(conversationDir: File): File? {
-            val nested = File(conversationDir, ".system_generated/logs/transcript.jsonl")
-            val candidate = if (nested.exists()) nested else File(conversationDir, "transcript.jsonl")
+        private fun acceptContainedTranscriptCandidate(conversationDir: File, candidate: File): File? {
             if (!candidate.exists() || !candidate.isFile || Files.isSymbolicLink(candidate.toPath())) {
                 return null
             }
@@ -242,6 +240,38 @@ class ConversationManager(private val context: Context) {
             } catch (_: Exception) {
                 null
             }
+        }
+
+        internal fun resolveFullTranscriptFile(conversationDir: File): File? {
+            val candidates = listOf(
+                File(conversationDir, ".system_generated/logs/transcript_full.jsonl"),
+                File(conversationDir, "transcript_full.jsonl"),
+                File(conversationDir, ".system_generated/logs/transcript.jsonl"),
+                File(conversationDir, "transcript.jsonl")
+            )
+            for (candidate in candidates) {
+                val accepted = acceptContainedTranscriptCandidate(conversationDir, candidate)
+                if (accepted != null && accepted.length() > 0L) {
+                    return accepted
+                }
+            }
+            return resolveTranscriptFile(conversationDir)
+        }
+
+        private fun resolveTranscriptFile(conversationDir: File): File? {
+            val candidates = listOf(
+                File(conversationDir, ".system_generated/logs/transcript.jsonl"),
+                File(conversationDir, "transcript.jsonl"),
+                File(conversationDir, ".system_generated/logs/transcript_full.jsonl"),
+                File(conversationDir, "transcript_full.jsonl")
+            )
+            for (candidate in candidates) {
+                val accepted = acceptContainedTranscriptCandidate(conversationDir, candidate)
+                if (accepted != null) {
+                    return accepted
+                }
+            }
+            return null
         }
 
         internal fun parseTranscriptMessages(transcriptFile: File): List<ChatMessage> {
