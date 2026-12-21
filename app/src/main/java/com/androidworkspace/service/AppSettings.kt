@@ -164,6 +164,17 @@ class AppSettings(private val context: Context) {
     )
     val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
 
+    private val _customInstructionsEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_CUSTOM_INSTRUCTIONS_ENABLED, true)
+    )
+    val customInstructionsEnabled: StateFlow<Boolean> = _customInstructionsEnabled.asStateFlow()
+
+    private val _customInstructionsText = MutableStateFlow(
+        prefs.getString(KEY_CUSTOM_INSTRUCTIONS_TEXT, DEFAULT_CUSTOM_INSTRUCTIONS)
+            ?: DEFAULT_CUSTOM_INSTRUCTIONS
+    )
+    val customInstructionsText: StateFlow<String> = _customInstructionsText.asStateFlow()
+
     fun setModel(model: String) {
         val old = _selectedModel.value
         prefs.edit().putString(KEY_MODEL, model).apply()
@@ -365,6 +376,25 @@ class AppSettings(private val context: Context) {
         ChatLogger.getInstance(context).logSettings("SET_APP_LANGUAGE", "$old -> $normalized")
     }
 
+    fun setCustomInstructionsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CUSTOM_INSTRUCTIONS_ENABLED, enabled).apply()
+        _customInstructionsEnabled.value = enabled
+        ChatLogger.getInstance(context).logSettings("SET_CUSTOM_INSTRUCTIONS_ENABLED", "enabled=$enabled")
+    }
+
+    fun setCustomInstructionsText(text: String) {
+        prefs.edit().putString(KEY_CUSTOM_INSTRUCTIONS_TEXT, text).apply()
+        _customInstructionsText.value = text
+        ChatLogger.getInstance(context).logSettings("SET_CUSTOM_INSTRUCTIONS_TEXT", "len=${text.length}")
+    }
+
+    fun resetCustomInstructions() {
+        val defaultText = DEFAULT_CUSTOM_INSTRUCTIONS
+        prefs.edit().putString(KEY_CUSTOM_INSTRUCTIONS_TEXT, defaultText).apply()
+        _customInstructionsText.value = defaultText
+        ChatLogger.getInstance(context).logSettings("RESET_CUSTOM_INSTRUCTIONS", "len=${defaultText.length}")
+    }
+
     fun modelForEngine(engine: EngineType): String = when (engine) {
         EngineType.AGY -> _selectedModel.value
         EngineType.OPENCODE -> _openCodeModel.value
@@ -403,6 +433,8 @@ class AppSettings(private val context: Context) {
         private const val KEY_OPENCODE_MODEL = "opencode_model"
         private const val KEY_CODEX_MODEL = "codex_model"
         private const val KEY_APP_LANGUAGE = "pref_app_language"
+        private const val KEY_CUSTOM_INSTRUCTIONS_ENABLED = "pref_custom_instructions_enabled"
+        private const val KEY_CUSTOM_INSTRUCTIONS_TEXT = "pref_custom_instructions_text"
 
         const val DEFAULT_MODEL = "gemini-4-hydrogen-high"
         const val DEFAULT_EFFORT = "high"
@@ -414,6 +446,8 @@ class AppSettings(private val context: Context) {
         const val DEFAULT_THEME_MODE = "system"
         const val DEFAULT_THEME_PALETTE = "pale_mist"
         const val DEFAULT_APP_LANGUAGE = "system"
+        val DEFAULT_CUSTOM_INSTRUCTIONS: String =
+            com.androidworkspace.chat.PromptInstructionFormatter.DEFAULT_STUDENT_RESPONSE_INSTRUCTIONS
 
         @Volatile
         private var INSTANCE: AppSettings? = null

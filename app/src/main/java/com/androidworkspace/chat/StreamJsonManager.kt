@@ -1058,10 +1058,16 @@ class StreamJsonManager private constructor(
 
             // Format verified NDJSON input event:
             // {"event":"user","message":{"content":"..."}}
+            val appSettings = AppSettings.getInstance(context)
+            val wirePrompt = PromptInstructionFormatter.applyCustomInstructionsToWirePrompt(
+                prompt = prompt,
+                enabled = appSettings.customInstructionsEnabled.value,
+                instructions = appSettings.customInstructionsText.value
+            )
             val payload = JSONObject().apply {
                 put("event", "user")
                 put("message", JSONObject().apply {
-                    put("content", prompt)
+                    put("content", wirePrompt)
                 })
             }
 
@@ -1334,10 +1340,16 @@ class StreamJsonManager private constructor(
                 }
                 setGeneratingState(true, "Sending prompt...")
 
+                val appSettings = AppSettings.getInstance(context)
+                val wirePrompt = PromptInstructionFormatter.applyCustomInstructionsToWirePrompt(
+                    prompt = prompt,
+                    enabled = appSettings.customInstructionsEnabled.value,
+                    instructions = appSettings.customInstructionsText.value
+                )
                 val payload = JSONObject().apply {
                     put("event", "user")
                     put("message", JSONObject().apply {
-                        put("content", prompt)
+                        put("content", wirePrompt)
                     })
                 }
 
@@ -3240,10 +3252,16 @@ class StreamJsonManager private constructor(
                     }
                 }
 
+                val wirePrompt = PromptInstructionFormatter.applyCustomInstructionsToWirePrompt(
+                    prompt = prompt,
+                    enabled = appSettings.customInstructionsEnabled.value,
+                    instructions = appSettings.customInstructionsText.value
+                )
+
                 when (engine) {
                     EngineType.OPENCODE -> {
                         val res = openCodeAdapter.executeTurn(
-                            prompt = prompt,
+                            prompt = wirePrompt,
                             sessionId = sessionIdAtStart,
                             model = model,
                             workingDir = workingDir.absolutePath,
@@ -3276,7 +3294,7 @@ class StreamJsonManager private constructor(
                     }
                     EngineType.CODEX -> {
                         val res = codexAdapter.executeTurn(
-                            prompt = prompt,
+                            prompt = wirePrompt,
                             threadId = sessionIdAtStart,
                             model = model,
                             workingDir = workingDir.absolutePath,

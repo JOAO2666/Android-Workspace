@@ -76,6 +76,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
@@ -149,6 +150,8 @@ fun SettingsScreen(
     val themeMode by settingsViewModel.themeMode.collectAsState()
     val themePalette by settingsViewModel.themePalette.collectAsState()
     val appLanguage by settingsViewModel.appLanguage.collectAsState()
+    val customInstructionsEnabled by settingsViewModel.customInstructionsEnabled.collectAsState()
+    val customInstructionsText by settingsViewModel.customInstructionsText.collectAsState()
     val voiceAutoReadAloud by settingsViewModel.voiceAutoReadAloud.collectAsState()
     val voiceNarrateToolSteps by settingsViewModel.voiceNarrateToolSteps.collectAsState()
     val voiceTtsSpeechRate by settingsViewModel.voiceTtsSpeechRate.collectAsState()
@@ -451,6 +454,119 @@ fun SettingsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Response Instructions / Instruções de Resposta
+            SettingsSectionHeader(
+                icon = Icons.Default.Description,
+                title = t("Response Instructions", "Instruções de Resposta")
+            )
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                var draftInstructions by remember(customInstructionsText) {
+                    mutableStateOf(customInstructionsText)
+                }
+                val hasUnsavedChanges = draftInstructions != customInstructionsText
+
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                text = t("Apply custom instructions", "Aplicar instruções personalizadas"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = t(
+                                    "Sent automatically with your messages and photos without cluttering chat bubbles.",
+                                    "Enviadas automaticamente com suas mensagens e fotos sem poluir o balão do chat."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = customInstructionsEnabled,
+                                onCheckedChange = null
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = customInstructionsEnabled,
+                                onValueChange = { settingsViewModel.setCustomInstructionsEnabled(it) },
+                                role = Role.Switch
+                            )
+                    )
+
+                    OutlinedTextField(
+                        value = draftInstructions,
+                        onValueChange = { draftInstructions = it },
+                        label = { Text(t("Response prompt rules", "Regras de resposta")) },
+                        minLines = 4,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                settingsViewModel.setCustomInstructionsText(draftInstructions)
+                                val msg = AppLocalization.tr(
+                                    context,
+                                    "Response instructions saved",
+                                    "Instruções de resposta salvas"
+                                )
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            enabled = hasUnsavedChanges,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                text = t("Save", "Salvar"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                settingsViewModel.resetCustomInstructions()
+                                val msg = AppLocalization.tr(
+                                    context,
+                                    "Default student instructions restored",
+                                    "Instruções padrão de aluno restauradas"
+                                )
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                text = t("Default", "Padrão"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

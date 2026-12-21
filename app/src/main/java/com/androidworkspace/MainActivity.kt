@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -999,185 +1000,189 @@ private fun ColumnScope.DrawerContentBody(
     onResumeConversation: (String) -> Unit,
     onOpenAbout: () -> Unit
 ) {
-    // Drawer Header
-    Row(
+    val drawerItemColors = NavigationDrawerItemDefaults.colors(
+        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        unselectedContainerColor = Color.Transparent,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    val recentItemColors = NavigationDrawerItemDefaults.colors(
+        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        unselectedContainerColor = Color.Transparent,
+        unselectedIconColor = MaterialTheme.colorScheme.primary,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurface
+    )
+    val drawerTabs = listOf(
+        AppTab.CHAT,
+        AppTab.WORKSPACES,
+        AppTab.TODO,
+        AppTab.TERMINAL,
+        AppTab.SETTINGS
+    )
+
+    LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .weight(1f),
+        contentPadding = PaddingValues(bottom = 20.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            com.androidworkspace.ui.theme.AntigravityLogo(
-                size = 36.dp,
-                contentDescription = null
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "Android Workspace",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+        // Drawer Header
+        item(key = "drawer_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    com.androidworkspace.ui.theme.AntigravityLogo(
+                        size = 36.dp,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Android Workspace",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (showCloseButton) {
+                    IconButton(onClick = onCloseDrawer) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = t("Close navigation menu", "Fechar menu"),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
 
-        if (showCloseButton) {
-            IconButton(onClick = onCloseDrawer) {
+        // Primary action separated from destinations per MD3 guidance
+        item(key = "drawer_new_chat") {
+            FilledTonalButton(
+                onClick = onNewChat,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = CircleShape
+            ) {
                 Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = t("Close navigation menu", "Fechar menu"),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = t("New chat", "Novo chat"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
-    }
 
-    // Primary action separated from destinations per MD3 guidance
-    FilledTonalButton(
-        onClick = onNewChat,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = CircleShape
-    ) {
-        Icon(
-            imageVector = Icons.Default.Add,
-            contentDescription = null
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = t("New chat", "Novo chat"),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold
-        )
-    }
+        // Navigation section heading
+        item(key = "drawer_nav_header") {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = t("NAVIGATE", "NAVEGAR"),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 6.dp)
+                    .semantics { heading() }
+            )
+        }
 
-    Spacer(modifier = Modifier.height(6.dp))
-
-    // Navigation destinations
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = t("NAVIGATE", "NAVEGAR"),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .semantics { heading() }
-        )
-
-        val drawerItemColors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            unselectedContainerColor = Color.Transparent,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        val drawerTabs = listOf(
-            AppTab.CHAT,
-            AppTab.WORKSPACES,
-            AppTab.TODO,
-            AppTab.TERMINAL,
-            AppTab.SETTINGS
-        )
-        drawerTabs.forEach { tab ->
+        // Navigation destinations
+        items(drawerTabs, key = { "tab_${it.name}" }) { tab ->
             NavigationDrawerItem(
                 icon = { Icon(tab.icon, contentDescription = null) },
                 label = { Text(tab.localizedTitle(), style = MaterialTheme.typography.labelLarge) },
                 shape = CircleShape,
                 selected = currentTab == tab,
                 onClick = { onSelectTab(tab) },
-                colors = drawerItemColors
+                colors = drawerItemColors,
+                modifier = Modifier.padding(horizontal = 12.dp)
             )
         }
-    }
 
-    Spacer(modifier = Modifier.height(8.dp))
-
-    // Recent Chats Section
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = t("RECENT CHATS", "CHATS RECENTES"),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.semantics { heading() }
-        )
-        if (conversations.isNotEmpty()) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
+        // Recent Chats Section Header
+        item(key = "drawer_recent_header") {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${conversations.size}",
+                    text = t("RECENT CHATS", "CHATS RECENTES"),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    modifier = Modifier.semantics { heading() }
                 )
+                if (conversations.isNotEmpty()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = "${conversations.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
         }
-    }
 
-    if (conversations.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ChatBubbleOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.size(36.dp)
-                )
-                Text(
-                    text = t("No previous chats yet", "Nenhum chat anterior ainda"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        if (conversations.isEmpty()) {
+            item(key = "drawer_recent_empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp, horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChatBubbleOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Text(
+                            text = t("No previous chats yet", "Nenhum chat anterior ainda"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
-        }
-    } else {
-        val recentItemColors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            unselectedContainerColor = Color.Transparent,
-            unselectedIconColor = MaterialTheme.colorScheme.primary,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurface
-        )
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-        ) {
-            items(conversations, key = { it.id }) { conv ->
+        } else {
+            items(conversations, key = { "conv_${it.id}" }) { conv ->
                 val isActiveConv = conv.id == activeConversationId
                 NavigationDrawerItem(
                     icon = {
@@ -1212,27 +1217,25 @@ private fun ColumnScope.DrawerContentBody(
                     selected = isActiveConv,
                     onClick = { onResumeConversation(conv.id) },
                     shape = CircleShape,
-                    colors = recentItemColors
+                    colors = recentItemColors,
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
             }
         }
+
+        item(key = "drawer_about") {
+            Spacer(modifier = Modifier.height(6.dp))
+            NavigationDrawerItem(
+                icon = { Icon(Icons.Default.Info, contentDescription = null) },
+                label = { Text(t("About", "Sobre"), style = MaterialTheme.typography.labelLarge) },
+                shape = CircleShape,
+                selected = false,
+                onClick = onOpenAbout,
+                colors = drawerItemColors,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
     }
-
-    Spacer(modifier = Modifier.height(6.dp))
-
-    NavigationDrawerItem(
-        icon = { Icon(Icons.Default.Info, contentDescription = null) },
-        label = { Text(t("About", "Sobre"), style = MaterialTheme.typography.labelLarge) },
-        shape = CircleShape,
-        selected = false,
-        onClick = onOpenAbout,
-        colors = NavigationDrawerItemDefaults.colors(
-            unselectedContainerColor = Color.Transparent,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-        ),
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-    )
 }
 
 @Composable

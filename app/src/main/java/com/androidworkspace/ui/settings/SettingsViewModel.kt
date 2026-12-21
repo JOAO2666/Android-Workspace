@@ -373,6 +373,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val themeMode: StateFlow<String> = appSettings.themeMode
     val themePalette: StateFlow<String> = appSettings.themePalette
     val appLanguage: StateFlow<String> = appSettings.appLanguage
+    val customInstructionsEnabled: StateFlow<Boolean> = appSettings.customInstructionsEnabled
+    val customInstructionsText: StateFlow<String> = appSettings.customInstructionsText
     val voiceAutoReadAloud: StateFlow<Boolean> = appSettings.voiceAutoReadAloud
     val voiceNarrateToolSteps: StateFlow<Boolean> = appSettings.voiceNarrateToolSteps
     val voiceTtsSpeechRate: StateFlow<Float> = appSettings.voiceTtsSpeechRate
@@ -589,6 +591,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setAppLanguage(code: String) {
         appSettings.setAppLanguage(code)
+    }
+
+    fun setCustomInstructionsEnabled(enabled: Boolean) {
+        appSettings.setCustomInstructionsEnabled(enabled)
+    }
+
+    fun setCustomInstructionsText(text: String) {
+        appSettings.setCustomInstructionsText(text)
+    }
+
+    fun resetCustomInstructions() {
+        appSettings.resetCustomInstructions()
     }
 
     fun setVoiceAutoReadAloud(enabled: Boolean) {
