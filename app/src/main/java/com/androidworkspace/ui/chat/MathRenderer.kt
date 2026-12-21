@@ -103,37 +103,129 @@ private fun escapeHtml(raw: String): String {
     return sb.toString()
 }
 
-private fun formatInlineTextToHtml(rawText: String): String {
-    val tokenRegex = Regex("""(`[^`]+`|\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~)""")
-    val sb = StringBuilder()
-    var last = 0
-    for (match in tokenRegex.findAll(rawText)) {
-        if (match.range.first > last) {
-            sb.append(escapeHtml(rawText.substring(last, match.range.first)))
+private const val MATH_SENTINEL_PREFIX = "\uE010KM"
+private const val MATH_SENTINEL_SUFFIX = "\uE011"
+
+private fun findClosingHtmlEmphasis(rawText: String, startAfterOpen: Int, delim: String): Int {
+    val len = rawText.length
+    var j = startAfterOpen
+    var inBold = false
+    while (j < len) {
+        val ch = rawText[j]
+        if (ch == '\n') return -1
+        if (ch == '\\' && j + 1 < len) {
+            j += 2
+            continue
         }
-        val tok = match.value
-        when {
-            tok.startsWith("`") && tok.endsWith("`") && tok.length >= 2 -> {
-                sb.append("<code>").append(escapeHtml(tok.substring(1, tok.length - 1))).append("</code>")
+        if (ch == '`') {
+            val closeTick = rawText.indexOf('`', j + 1)
+            val nl = rawText.indexOf('\n', j + 1)
+            if (closeTick > j && (nl < 0 || closeTick < nl)) {
+                j = closeTick + 1
+                continue
             }
-            tok.startsWith("***") && tok.endsWith("***") && tok.length >= 6 -> {
-                sb.append("<strong><em>").append(escapeHtml(tok.substring(3, tok.length - 3))).append("</em></strong>")
-            }
-            tok.startsWith("**") && tok.endsWith("**") && tok.length >= 4 -> {
-                sb.append("<strong>").append(escapeHtml(tok.substring(2, tok.length - 2))).append("</strong>")
-            }
-            tok.startsWith("*") && tok.endsWith("*") && tok.length >= 2 -> {
-                sb.append("<em>").append(escapeHtml(tok.substring(1, tok.length - 1))).append("</em>")
-            }
-            tok.startsWith("~~") && tok.endsWith("~~") && tok.length >= 4 -> {
-                sb.append("<del>").append(escapeHtml(tok.substring(2, tok.length - 2))).append("</del>")
-            }
-            else -> sb.append(escapeHtml(tok))
+            j++
+            continue
         }
-        last = match.range.last + 1
+        if (ch == '\uE010') {
+            val endSent = rawText.indexOf(MATH_SENTINEL_SUFFIX, j + 1)
+            if (endSent > j) {
+                j = endSent + 1
+                continue
+            }
+        }
+        when (delim) {
+            "*" -> {
+                if (rawText.startsWith("**", j)) {
+                    inBold = !inBold
+                    j += 2
+                    continue
+                }
+                if (ch == '*' && !inBold && j > startAfterOpen && !rawText[j - 1].isWhitespace()) {
+                    return j
+                }
+            }
+            else -> {
+                if (rawText.startsWith(delim, j) && j > startAfterOpen && !rawText[j - 1].isWhitespace()) {
+                    return j
+                }
+            }
+        }
+        j++
     }
-    if (last < rawText.length) {
-        sb.append(escapeHtml(rawText.substring(last)))
+    return -1
+}
+
+private fun formatInlineTextToHtml(rawText: String, depth: Int = 0): String {
+    if (depth > 6) return escapeHtml(rawText)
+    val sb = StringBuilder(rawText.length + 16)
+    val len = rawText.length
+    var i = 0
+    while (i < len) {
+        val ch = rawText[i]
+
+        // Preserve math sentinels verbatim for post-formatting substitution
+        if (ch == '\uE010') {
+            val endSent = rawText.indexOf(MATH_SENTINEL_SUFFIX, i + 1)
+            if (endSent > i) {
+                sb.append(rawText, i, endSent + 1)
+                i = endSent + 1
+                continue
+            }
+        }
+
+        // Inline code `...`
+        if (ch == '`') {
+            val closeTick = rawText.indexOf('`', i + 1)
+            val nl = rawText.indexOf('\n', i + 1)
+            if (closeTick > i + 1 && (nl < 0 || closeTick < nl)) {
+                sb.append("<code>").append(escapeHtml(rawText.substring(i + 1, closeTick))).append("</code>")
+                i = closeTick + 1
+                continue
+            }
+            sb.append('`')
+            i++
+            continue
+        }
+
+        // Escaped markdown characters (\* and \$)
+        if (ch == '\\' && i + 1 < len && (rawText[i + 1] == '*' || rawText[i + 1] == '$')) {
+            sb.append(escapeHtml(rawText[i + 1].toString()))
+            i += 2
+            continue
+        }
+
+        // Emphasis delimiters (***, **, *, ~~)
+        val delim = when {
+            rawText.startsWith("***", i) -> "***"
+            rawText.startsWith("**", i) -> "**"
+            ch == '*' -> "*"
+            rawText.startsWith("~~", i) -> "~~"
+            else -> null
+        }
+        if (delim != null) {
+            val nextIdx = i + delim.length
+            if (nextIdx < len && !rawText[nextIdx].isWhitespace()) {
+                val closeIdx = findClosingHtmlEmphasis(rawText, nextIdx, delim)
+                if (closeIdx > nextIdx) {
+                    val innerHtml = formatInlineTextToHtml(rawText.substring(nextIdx, closeIdx), depth + 1)
+                    when (delim) {
+                        "***" -> sb.append("<strong><em>").append(innerHtml).append("</em></strong>")
+                        "**" -> sb.append("<strong>").append(innerHtml).append("</strong>")
+                        "*" -> sb.append("<em>").append(innerHtml).append("</em>")
+                        else -> sb.append("<del>").append(innerHtml).append("</del>")
+                    }
+                    i = closeIdx + delim.length
+                    continue
+                }
+            }
+            sb.append(escapeHtml(ch.toString()))
+            i++
+            continue
+        }
+
+        sb.append(escapeHtml(ch.toString()))
+        i++
     }
     return sb.toString()
 }
@@ -239,7 +331,7 @@ private fun buildDisplayMathHtml(latex: String, textColorHex: String): String {
 </html>"""
 }
 
-private fun buildInlineMathHtml(
+internal fun buildInlineMathHtml(
     segments: List<InlineMathSegment>,
     textColorHex: String,
     codeColorHex: String,
@@ -248,17 +340,23 @@ private fun buildInlineMathHtml(
     isItalic: Boolean,
     containerWidthCss: Int
 ): String {
-    val bodyHtml = StringBuilder()
+    val combined = StringBuilder()
+    val mathSpans = mutableListOf<Pair<String, String>>()
     for (seg in segments) {
         when (seg) {
-            is InlineMathSegment.Text -> bodyHtml.append(formatInlineTextToHtml(seg.text))
+            is InlineMathSegment.Text -> combined.append(seg.text)
             is InlineMathSegment.Math -> {
+                val sentinel = "$MATH_SENTINEL_PREFIX${mathSpans.size}$MATH_SENTINEL_SUFFIX"
                 val escapedTex = escapeHtml(seg.latex)
-                bodyHtml.append("<span class=\"km\" data-tex=\"").append(escapedTex).append("\">")
-                    .append(escapedTex)
-                    .append("</span>")
+                val htmlSpan = "<span class=\"km\" data-tex=\"$escapedTex\">$escapedTex</span>"
+                mathSpans.add(sentinel to htmlSpan)
+                combined.append(sentinel)
             }
         }
+    }
+    var bodyHtml = formatInlineTextToHtml(combined.toString())
+    for ((sentinel, htmlSpan) in mathSpans) {
+        bodyHtml = bodyHtml.replace(sentinel, htmlSpan)
     }
     val fontStyleCss = if (isItalic) "italic" else "normal"
     return """<!DOCTYPE html>
@@ -745,18 +843,43 @@ fun KaTeXInlineParagraphView(
  * plus real superscript/subscript BaselineShift spans.
  */
 fun appendInlineLatexToAnnotatedString(builder: AnnotatedString.Builder, rawLatex: String) {
-    val formatted = LatexUnicodeFormatter.formatToReadableUnicode(rawLatex)
+    val formatted = LatexUnicodeFormatter.formatToReadableUnicode(
+        rawLatex = rawLatex,
+        keepEscapedUnderscorePlaceholder = true
+    )
+    val underscoreChar = LatexUnicodeFormatter.UNDERSCORE_PLACEHOLDER[0]
     var i = 0
     while (i < formatted.length) {
         val ch = formatted[i]
         if ((ch == '^' || ch == '_') && i + 1 < formatted.length) {
             val isSup = ch == '^'
             val start = i + 1
+            if (formatted[start].isWhitespace()) {
+                builder.append(ch)
+                i++
+                continue
+            }
             val scriptText: String
             if (formatted[start] == '(') {
-                val close = formatted.indexOf(')', start + 1)
+                var depth = 1
+                var k = start + 1
+                var close = -1
+                while (k < formatted.length) {
+                    when (formatted[k]) {
+                        '(' -> depth++
+                        ')' -> {
+                            depth--
+                            if (depth == 0) {
+                                close = k
+                                break
+                            }
+                        }
+                    }
+                    k++
+                }
                 if (close > start) {
                     scriptText = formatted.substring(start + 1, close)
+                        .replace(LatexUnicodeFormatter.UNDERSCORE_PLACEHOLDER, "_")
                     i = close + 1
                 } else {
                     builder.append(ch)
@@ -764,7 +887,7 @@ fun appendInlineLatexToAnnotatedString(builder: AnnotatedString.Builder, rawLate
                     continue
                 }
             } else {
-                scriptText = formatted[start].toString()
+                scriptText = if (formatted[start] == underscoreChar) "_" else formatted[start].toString()
                 i += 2
             }
             val unicodeConverted = if (isSup) {
@@ -786,7 +909,11 @@ fun appendInlineLatexToAnnotatedString(builder: AnnotatedString.Builder, rawLate
             }
             continue
         }
-        builder.append(ch)
+        if (ch == underscoreChar) {
+            builder.append('_')
+        } else {
+            builder.append(ch)
+        }
         i++
     }
 }

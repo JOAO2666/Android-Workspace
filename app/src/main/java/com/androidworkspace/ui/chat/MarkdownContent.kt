@@ -153,9 +153,6 @@ private val HORIZONTAL_RULE_REGEX = Regex("""^[-*_]{3,}\s*$""")
 private val BULLET_LIST_LINE_REGEX = Regex("""^\s*[*+-]\s+(.*)$""")
 private val BULLET_LIST_PREFIX_REGEX = Regex("""^\s*[*+-]\s+""")
 private val ORDERED_LIST_LINE_REGEX = Regex("""^\s*(\d+)\.\s+(.*)$""")
-private val INLINE_MARKDOWN_REGEX = Regex(
-    """(`[^`]+`|\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|\[[^\]]+\]\([^)]+\))"""
-)
 private val HTML_ENTITY_REGEX = Regex("""&(amp|lt|gt|quot|#39|nbsp);""")
 
 private fun decodeBasicHtmlEntities(text: String): String {
@@ -2066,20 +2063,270 @@ fun ClickableMarkdownText(
     )
 }
 
-/**
- * Converts markdown inline styling (***bold-italic***, **bold**, *italic*, ~~strikethrough~~, `code`, [link](url))
- * to Jetpack Compose AnnotatedString.
- */
-private fun AnnotatedString.Builder.appendPlainWithInlineMath(rawSegment: String) {
-    val segments = parseInlineMathSegments(rawSegment)
-    for (seg in segments) {
-        when (seg) {
-            is InlineMathSegment.Text -> append(decodeBasicHtmlEntities(seg.text))
-            is InlineMathSegment.Math -> appendInlineLatexToAnnotatedString(this, seg.latex)
+private fun findClosingEmphasis(
+    text: String,
+    startAfterOpen: Int,
+    delim: String
+): Int {
+    val len = text.length
+    var j = startAfterOpen
+    var inBold = false
+    while (j < len) {
+        val ch = text[j]
+        if (ch == '\n') return -1
+        if (ch == '\\' && j + 1 < len) {
+            j += 2
+            continue
         }
+        if (ch == '`') {
+            val closeTick = text.indexOf('`', j + 1)
+            val nl = text.indexOf('\n', j + 1)
+            if (closeTick > j && (nl < 0 || closeTick < nl)) {
+                j = closeTick + 1
+                continue
+            }
+            j++
+            continue
+        }
+        val mathMatch = matchInlineMathAt(text, j)
+        if (mathMatch != null) {
+            j = mathMatch.first
+            continue
+        }
+        when (delim) {
+            "*" -> {
+                if (text.startsWith("**", j)) {
+                    inBold = !inBold
+                    j += 2
+                    continue
+                }
+                if (ch == '*' && !inBold && j > startAfterOpen && !text[j - 1].isWhitespace()) {
+                    return j
+                }
+            }
+            else -> {
+                if (text.startsWith(delim, j) && j > startAfterOpen && !text[j - 1].isWhitespace()) {
+                    return j
+                }
+            }
+        }
+        j++
     }
+    return -1
 }
 
+private fun matchMarkdownLinkAt(text: String, start: Int): Triple<Int, String, String>? {
+    val len = text.length
+    if (start >= len || text[start] != '[') return null
+    var j = start + 1
+    var bracketDepth = 1
+    while (j < len) {
+        val ch = text[j]
+        if (ch == '\n') return null
+        if (ch == '\\' && j + 1 < len) {
+            j += 2
+            continue
+        }
+        if (ch == '`') {
+            val closeTick = text.indexOf('`', j + 1)
+            val nl = text.indexOf('\n', j + 1)
+            if (closeTick > j && (nl < 0 || closeTick < nl)) {
+                j = closeTick + 1
+                continue
+            }
+            j++
+            continue
+        }
+        val mathMatch = matchInlineMathAt(text, j)
+        if (mathMatch != null) {
+            j = mathMatch.first
+            continue
+        }
+        if (ch == '[') {
+            bracketDepth++
+        } else if (ch == ']') {
+            bracketDepth--
+            if (bracketDepth == 0) break
+        }
+        j++
+    }
+    if (bracketDepth != 0 || j + 1 >= len || text[j + 1] != '(') return null
+    val label = text.substring(start + 1, j)
+    if (label.isEmpty()) return null
+    var k = j + 2
+    var parenDepth = 1
+    while (k < len) {
+        val ch = text[k]
+        if (ch == '\n') return null
+        if (ch == '(') {
+            parenDepth++
+        } else if (ch == ')') {
+            parenDepth--
+            if (parenDepth == 0) break
+        }
+        k++
+    }
+    if (parenDepth != 0) return null
+    val url = text.substring(j + 2, k)
+    if (url.isBlank()) return null
+    return Triple(k + 1, label, url)
+}
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(
+    text: String,
+    primaryColor: Color,
+    codeColor: Color,
+    codeBg: Color,
+    linkInteractionListener: LinkInteractionListener?,
+    depth: Int
+) {
+    if (depth > 6) {
+        append(decodeBasicHtmlEntities(text))
+        return
+    }
+    val plainBuf = StringBuilder()
+    fun flushPlain() {
+        if (plainBuf.isNotEmpty()) {
+            append(decodeBasicHtmlEntities(plainBuf.toString()))
+            plainBuf.setLength(0)
+        }
+    }
+
+    val len = text.length
+    var i = 0
+    while (i < len) {
+        val ch = text[i]
+
+        // 1. Inline code `...`
+        if (ch == '`') {
+            val closeTick = text.indexOf('`', i + 1)
+            val nl = text.indexOf('\n', i + 1)
+            if (closeTick > i + 1 && (nl < 0 || closeTick < nl)) {
+                flushPlain()
+                val code = text.substring(i + 1, closeTick)
+                pushStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        background = codeBg,
+                        color = codeColor,
+                        fontSize = 14.sp
+                    )
+                )
+                append(code)
+                pop()
+                i = closeTick + 1
+                continue
+            }
+            plainBuf.append(ch)
+            i++
+            continue
+        }
+
+        // 2. Inline math (\(...\) or $...$) — consumed before emphasis so Kleene * never splits math
+        val mathMatch = matchInlineMathAt(text, i)
+        if (mathMatch != null) {
+            flushPlain()
+            appendInlineLatexToAnnotatedString(this, mathMatch.second)
+            i = mathMatch.first
+            continue
+        }
+
+        // 3. Escaped markdown characters (\* and \$)
+        if (ch == '\\' && i + 1 < len && (text[i + 1] == '*' || text[i + 1] == '$')) {
+            plainBuf.append(text[i + 1])
+            i += 2
+            continue
+        }
+
+        // 4. Markdown link [label](url)
+        if (ch == '[') {
+            val linkMatch = matchMarkdownLinkAt(text, i)
+            if (linkMatch != null) {
+                flushPlain()
+                val (endExclusive, label, url) = linkMatch
+                val linkStyles = TextLinkStyles(
+                    style = SpanStyle(
+                        color = primaryColor,
+                        textDecoration = TextDecoration.Underline,
+                        fontWeight = FontWeight.Medium
+                    )
+                )
+                withLink(
+                    LinkAnnotation.Url(
+                        url = url,
+                        styles = linkStyles,
+                        linkInteractionListener = linkInteractionListener
+                    )
+                ) {
+                    appendInlineMarkdown(
+                        text = label,
+                        primaryColor = primaryColor,
+                        codeColor = codeColor,
+                        codeBg = codeBg,
+                        linkInteractionListener = linkInteractionListener,
+                        depth = depth + 1
+                    )
+                }
+                i = endExclusive
+                continue
+            }
+            plainBuf.append(ch)
+            i++
+            continue
+        }
+
+        // 5. Emphasis delimiters (***, **, *, ~~)
+        val delim = when {
+            text.startsWith("***", i) -> "***"
+            text.startsWith("**", i) -> "**"
+            ch == '*' -> "*"
+            text.startsWith("~~", i) -> "~~"
+            else -> null
+        }
+        if (delim != null) {
+            val nextIdx = i + delim.length
+            val validOpen = nextIdx < len && !text[nextIdx].isWhitespace()
+            if (validOpen) {
+                val closeIdx = findClosingEmphasis(text, nextIdx, delim)
+                if (closeIdx > nextIdx) {
+                    flushPlain()
+                    val inner = text.substring(nextIdx, closeIdx)
+                    val spanStyle = when (delim) {
+                        "***" -> SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)
+                        "**" -> SpanStyle(fontWeight = FontWeight.Bold)
+                        "*" -> SpanStyle(fontStyle = FontStyle.Italic)
+                        else -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+                    }
+                    pushStyle(spanStyle)
+                    appendInlineMarkdown(
+                        text = inner,
+                        primaryColor = primaryColor,
+                        codeColor = codeColor,
+                        codeBg = codeBg,
+                        linkInteractionListener = linkInteractionListener,
+                        depth = depth + 1
+                    )
+                    pop()
+                    i = closeIdx + delim.length
+                    continue
+                }
+            }
+            plainBuf.append(ch)
+            i++
+            continue
+        }
+
+        // 6. Plain text
+        plainBuf.append(ch)
+        i++
+    }
+    flushPlain()
+}
+
+/**
+ * Converts markdown inline styling (***bold-italic***, **bold**, *italic*, ~~strikethrough~~, `code`, [link](url))
+ * and inline LaTeX math ($...$, \(...\)) to Jetpack Compose AnnotatedString.
+ */
 fun buildInlineMarkdown(
     text: String,
     primaryColor: Color,
@@ -2088,76 +2335,13 @@ fun buildInlineMarkdown(
     linkInteractionListener: LinkInteractionListener? = null
 ): AnnotatedString {
     return buildAnnotatedString {
-        var lastIndex = 0
-        for (match in INLINE_MARKDOWN_REGEX.findAll(text)) {
-            if (match.range.first > lastIndex) {
-                appendPlainWithInlineMath(text.substring(lastIndex, match.range.first))
-            }
-            val token = match.value
-            when {
-                token.startsWith("`") && token.endsWith("`") && token.length >= 2 -> {
-                    val code = token.substring(1, token.length - 1)
-                    pushStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            background = codeBg,
-                            color = codeColor,
-                            fontSize = 14.sp
-                        )
-                    )
-                    append(code)
-                    pop()
-                }
-                token.startsWith("***") && token.endsWith("***") && token.length >= 6 -> {
-                    val inner = decodeBasicHtmlEntities(token.substring(3, token.length - 3))
-                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-                    append(inner)
-                    pop()
-                }
-                token.startsWith("**") && token.endsWith("**") && token.length >= 4 -> {
-                    val inner = decodeBasicHtmlEntities(token.substring(2, token.length - 2))
-                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                    append(inner)
-                    pop()
-                }
-                token.startsWith("*") && token.endsWith("*") && token.length >= 2 -> {
-                    val inner = decodeBasicHtmlEntities(token.substring(1, token.length - 1))
-                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                    append(inner)
-                    pop()
-                }
-                token.startsWith("~~") && token.endsWith("~~") && token.length >= 4 -> {
-                    val inner = decodeBasicHtmlEntities(token.substring(2, token.length - 2))
-                    pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
-                    append(inner)
-                    pop()
-                }
-                token.startsWith("[") && token.contains("](") && token.endsWith(")") -> {
-                    val label = decodeBasicHtmlEntities(token.substringAfter("[").substringBefore("]("))
-                    val url = token.substringAfter("](").substringBeforeLast(")")
-                    val linkStyles = TextLinkStyles(
-                        style = SpanStyle(
-                            color = primaryColor,
-                            textDecoration = TextDecoration.Underline,
-                            fontWeight = FontWeight.Medium
-                        )
-                    )
-                    withLink(
-                        LinkAnnotation.Url(
-                            url = url,
-                            styles = linkStyles,
-                            linkInteractionListener = linkInteractionListener
-                        )
-                    ) {
-                        append(label)
-                    }
-                }
-                else -> append(decodeBasicHtmlEntities(token))
-            }
-            lastIndex = match.range.last + 1
-        }
-        if (lastIndex < text.length) {
-            appendPlainWithInlineMath(text.substring(lastIndex))
-        }
+        appendInlineMarkdown(
+            text = text,
+            primaryColor = primaryColor,
+            codeColor = codeColor,
+            codeBg = codeBg,
+            linkInteractionListener = linkInteractionListener,
+            depth = 0
+        )
     }
 }

@@ -109,4 +109,191 @@ class MathParserTest {
         assertEquals("x² + y₂", LatexUnicodeFormatter.formatToReadableUnicode("x^2 + y_2"))
         assertEquals("ℝ", LatexUnicodeFormatter.formatToReadableUnicode("\\mathbb{R}"))
     }
+
+    @Test
+    fun testScreenshot1_automatonTupleEscapedBraces() {
+        val raw = "**Resposta:** \$M = (\\{q_0, q_1, q_2, q_3, q_4\\}, \\{a, b\\}, \\delta, q_0, \\{q_4\\})\$, com:"
+        val annotated = buildInlineMarkdown(
+            text = raw,
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray
+        )
+        assertEquals("Resposta: M = ({q₀, q₁, q₂, q₃, q₄}, {a, b}, δ, q₀, {q₄}), com:", annotated.text)
+        assertFalse(annotated.text.contains("\\"))
+        assertFalse(annotated.text.contains("$"))
+    }
+
+    @Test
+    fun testScreenshot2_enunciadoItalicWithMathAndMid() {
+        val raw = "**Enunciado:** *(1,5 pontos) Obtenha um autômato finito determinístico que reconheça a linguagem \$(a \\mid b)^+ ab (a \\mid b)^+\$ sobre \$\\Sigma = \\{a, b\\}\$.*"
+        val annotated = buildInlineMarkdown(
+            text = raw,
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray
+        )
+        assertTrue(annotated.text.contains("(a | b)⁺ ab (a | b)⁺"))
+        assertTrue(annotated.text.contains("Σ = {a, b}"))
+        assertFalse(annotated.text.contains("$"))
+        assertFalse(annotated.text.contains("\\mid"))
+        assertFalse(annotated.text.contains("\\{"))
+        assertFalse(annotated.text.contains("\\Sigma"))
+        assertFalse(annotated.text.contains("*"))
+
+        val boldStart = annotated.text.indexOf("Enunciado:")
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start <= boldStart && it.end >= boldStart + "Enunciado:".length &&
+                    it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold
+            }
+        )
+        val mathStart = annotated.text.indexOf("(a | b)⁺")
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start <= mathStart && it.end >= mathStart + "(a | b)⁺".length &&
+                    it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic
+            }
+        )
+        val sigmaStart = annotated.text.indexOf("Σ = {a, b}")
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start <= sigmaStart && it.end >= sigmaStart + "Σ = {a, b}".length &&
+                    it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic
+            }
+        )
+    }
+
+    @Test
+    fun testScreenshot2_item1MidSymbol() {
+        val raw = "Analisando a expressão \$(a \\mid b)^+ ab (a \\mid b)^+\$, temos:"
+        val annotated = buildInlineMarkdown(
+            text = raw,
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray
+        )
+        assertTrue(annotated.text.contains("(a | b)⁺ ab (a | b)⁺"))
+        assertFalse(annotated.text.contains("mid"))
+    }
+
+    @Test
+    fun testKleeneStarInsideItalicAndStandalone() {
+        val raw = "*Reconheça \$(a \\mid b)^* ab (a \\mid b)^*\$ sobre \$\\Sigma = \\{a, b\\}\$.*"
+        val annotated = buildInlineMarkdown(
+            text = raw,
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray
+        )
+        assertEquals("Reconheça (a | b)* ab (a | b)* sobre Σ = {a, b}.", annotated.text)
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start == 0 && it.end == annotated.text.length &&
+                    it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic
+            }
+        )
+        val firstStar = annotated.text.indexOf('*')
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start <= firstStar && it.end > firstStar &&
+                    it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Superscript
+            }
+        )
+    }
+
+    @Test
+    fun testBoldWrappingMathAndCode() {
+        val raw = "**Resposta: \$x = 5\$ e `code`**"
+        val annotated = buildInlineMarkdown(
+            text = raw,
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray
+        )
+        assertEquals("Resposta: x = 5 e code", annotated.text)
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start == 0 && it.end == annotated.text.length &&
+                    it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold
+            }
+        )
+        val codeStart = annotated.text.indexOf("code")
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start <= codeStart && it.end >= codeStart + 4 &&
+                    it.item.fontFamily == androidx.compose.ui.text.font.FontFamily.Monospace
+            }
+        )
+    }
+
+    @Test
+    fun testAutomataAndAdvancedLatexConstructs() {
+        assertEquals(
+            "{ x ∈ ℕ | x ≥ 0 }",
+            LatexUnicodeFormatter.formatToReadableUnicode("\\left\\{ x \\in \\mathbb{N} \\mid x \\geq 0 \\right\\}")
+        )
+        assertEquals("q₀ —a/0→ q₁", LatexUnicodeFormatter.formatToReadableUnicode("q_0 \\xrightarrow{a/0} q_1"))
+        assertEquals("δ\u0302(q₀, w)", LatexUnicodeFormatter.formatToReadableUnicode("\\hat{\\delta}(q_0, w)"))
+        assertEquals("∛(27)", LatexUnicodeFormatter.formatToReadableUnicode("\\sqrt[3]{27}"))
+        assertEquals("a_b", LatexUnicodeFormatter.formatToReadableUnicode("a\\_b"))
+        assertEquals("⊢", LatexUnicodeFormatter.formatToReadableUnicode("\\vdash"))
+        assertEquals("⊨", LatexUnicodeFormatter.formatToReadableUnicode("\\models"))
+        assertEquals("(a)", LatexUnicodeFormatter.formatToReadableUnicode("\\bigl(a\\bigr)"))
+        assertTrue(needsRichKaTeXWebView(parseInlineMathSegments("Transição \$q_0 \\xrightarrow{a/0} q_1\$")))
+
+        val escapedUnderscore = androidx.compose.ui.text.buildAnnotatedString {
+            appendInlineLatexToAnnotatedString(this, "a\\_b")
+        }
+        assertEquals("a_b", escapedUnderscore.text)
+        assertTrue(escapedUnderscore.spanStyles.none { it.item.baselineShift != null })
+
+        val balancedSup = androidx.compose.ui.text.buildAnnotatedString {
+            appendInlineLatexToAnnotatedString(this, "e^{-(a+1)}")
+        }
+        assertEquals("e-(a+1)", balancedSup.text)
+        assertTrue(
+            balancedSup.spanStyles.any {
+                it.start == 1 && it.end == balancedSup.text.length &&
+                    it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Superscript
+            }
+        )
+
+        val arithmetic = buildInlineMarkdown(
+            text = "2 * 3 + 4 * 5",
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray
+        )
+        assertEquals("2 * 3 + 4 * 5", arithmetic.text)
+        assertTrue(arithmetic.spanStyles.none { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+
+        val loneStar = buildInlineMarkdown(
+            text = "*q_4",
+            primaryColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeColor = androidx.compose.ui.graphics.Color.Cyan,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray
+        )
+        assertEquals("*q_4", loneStar.text)
+        assertTrue(loneStar.spanStyles.none { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+    }
+
+    @Test
+    fun testBuildInlineMathHtml_emphasisAcrossKaTeX() {
+        val segs = parseInlineMathSegments("*Calcule \$\\frac{1}{2}\$ agora*")
+        val html = buildInlineMathHtml(
+            segments = segs,
+            textColorHex = "#FFFFFF",
+            codeColorHex = "#00FFFF",
+            codeBgRgba = "rgba(0,0,0,0.500)",
+            fontSizeSp = 16f,
+            isItalic = false,
+            containerWidthCss = 300
+        )
+        assertTrue(
+            html.contains("""<em>Calcule <span class="km" data-tex="\frac{1}{2}">\frac{1}{2}</span> agora</em>""")
+        )
+        assertFalse(html.contains("*Calcule"))
+        assertFalse(html.contains("agora*"))
+    }
 }
