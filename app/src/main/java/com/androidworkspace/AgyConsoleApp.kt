@@ -25,6 +25,17 @@ class AgyConsoleApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                com.androidworkspace.service.ChatLogger.getInstance(this).logError(
+                    "UNCAUGHT_CRASH",
+                    "Uncaught exception on thread ${thread.name}: ${throwable.message}",
+                    throwable
+                )
+            }
+            previousHandler?.uncaughtException(thread, throwable)
+        }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
 

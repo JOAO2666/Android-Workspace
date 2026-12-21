@@ -93,3 +93,10 @@
 -keepclassmembers class * extends androidx.glance.appwidget.protobuf.GeneratedMessageLite {
     <fields>;
 }
+
+# ------------------------------------------------------------------------------
+# 10. WebView JavaScript Bridges (KaTeX math sizing)
+# ------------------------------------------------------------------------------
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

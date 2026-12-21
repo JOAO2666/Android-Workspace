@@ -8,15 +8,16 @@ import android.graphics.Color as AndroidColor
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -50,10 +52,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -66,10 +71,37 @@ import com.androidworkspace.ui.i18n.AppLocalization
 import com.androidworkspace.ui.i18n.t
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 private const val KATEX_BASE_URL = "file:///android_asset/katex/"
-private val MAX_MATH_WEBVIEW_WIDTH_DP = 2000.dp
+private const val MAX_MATH_WEBVIEW_WIDTH_DP_INT = 1200
+private const val MAX_MATH_WEBVIEW_HEIGHT_DP_INT = 560
+private const val MAX_ACTIVE_MATH_WEBVIEWS = 12
+private val MAX_MATH_WEBVIEW_WIDTH_DP = MAX_MATH_WEBVIEW_WIDTH_DP_INT.dp
+private val activeMathWebViewCount = AtomicInteger(0)
+
+private fun tryAcquireMathWebViewSlot(): Boolean {
+    while (true) {
+        val current = activeMathWebViewCount.get()
+        if (current >= MAX_ACTIVE_MATH_WEBVIEWS) return false
+        if (activeMathWebViewCount.compareAndSet(current, current + 1)) return true
+    }
+}
+
+private fun releaseMathWebViewSlot() {
+    while (true) {
+        val current = activeMathWebViewCount.get()
+        if (current <= 0) return
+        if (activeMathWebViewCount.compareAndSet(current, current - 1)) return
+    }
+}
+
+private data class MathWebViewTag(
+    var html: String,
+    val isReleased: AtomicBoolean
+)
 
 private fun Color.toCssHex(): String {
     val argb = toArgb()
@@ -473,6 +505,44 @@ private class MathSizeBridge(private val onMeasured: (Int, Int) -> Unit) {
     }
 }
 
+private fun safeDestroyMathWebView(view: WebView, isReleased: AtomicBoolean) {
+    if (isReleased.compareAndSet(false, true)) {
+        releaseMathWebViewSlot()
+    }
+    runCatching {
+        view.stopLoading()
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.removeJavascriptInterface("AndroidMath")
+        view.destroy()
+    }
+}
+
+private fun attachSafeMathWebViewClient(
+    webView: WebView,
+    isReleased: AtomicBoolean,
+    onRenderGone: () -> Unit
+) {
+    webView.webViewClient = object : WebViewClient() {
+        override fun onRenderProcessGone(
+            view: WebView?,
+            detail: RenderProcessGoneDetail?
+        ): Boolean {
+            if (isReleased.compareAndSet(false, true)) {
+                releaseMathWebViewSlot()
+            }
+            runCatching {
+                view?.let { deadView ->
+                    (deadView.parent as? ViewGroup)?.removeView(deadView)
+                    deadView.removeJavascriptInterface("AndroidMath")
+                    deadView.destroy()
+                }
+            }
+            onRenderGone()
+            return true
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 private fun configureMathWebView(webView: WebView) {
     webView.setBackgroundColor(AndroidColor.TRANSPARENT)
@@ -505,29 +575,34 @@ private fun HorizontalMathScrollIndicator(
     horizontalPadding: Dp = 12.dp
 ) {
     if (maxScrollValue <= 0) return
-    val viewportPx = with(LocalDensity.current) { viewportWidthDp.toPx() }.coerceAtLeast(1f)
+    val density = LocalDensity.current
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    val viewportPx = with(density) { viewportWidthDp.toPx() }.coerceAtLeast(1f)
     val totalPx = viewportPx + maxScrollValue.toFloat()
     val thumbFraction = (viewportPx / totalPx).coerceIn(0.18f, 1f)
     val scrollFraction = (scrollValue.toFloat() / maxScrollValue.toFloat()).coerceIn(0f, 1f)
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding, vertical = 5.dp)
             .height(3.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            .onSizeChanged { trackWidthPx = it.width }
     ) {
-        val trackWidth = maxWidth
-        val thumbWidth = trackWidth * thumbFraction
-        val thumbOffset = (trackWidth - thumbWidth) * scrollFraction
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .width(thumbWidth)
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
-        )
+        if (trackWidthPx > 0) {
+            val trackWidthDp = with(density) { trackWidthPx.toDp() }
+            val thumbWidth = trackWidthDp * thumbFraction
+            val thumbOffset = (trackWidthDp - thumbWidth) * scrollFraction
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .width(thumbWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+            )
+        }
     }
 }
 
@@ -538,6 +613,9 @@ fun KaTeXDisplayBlockCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val initialWidthDp = (LocalConfiguration.current.screenWidthDp - 44).coerceAtLeast(180).dp
+    var containerWidthDp by remember { mutableStateOf(initialWidthDp) }
     var isCopied by remember { mutableStateOf(false) }
     var webViewFailed by remember(latex) { mutableStateOf(false) }
     var measuredWidthDp by remember(latex) { mutableIntStateOf(0) }
@@ -555,8 +633,10 @@ fun KaTeXDisplayBlockCard(
     val html = remember(latex, textColorHex) {
         buildDisplayMathHtml(latex, textColorHex)
     }
-    val fallbackText = remember(latex) {
-        LatexUnicodeFormatter.formatToReadableUnicode(latex)
+    val fallbackAnnotated = remember(latex) {
+        buildAnnotatedString {
+            appendInlineLatexToAnnotatedString(this, latex)
+        }
     }
 
     Surface(
@@ -631,7 +711,7 @@ fun KaTeXDisplayBlockCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = fallbackText.ifBlank { latex },
+                        text = if (fallbackAnnotated.text.isNotBlank()) fallbackAnnotated else AnnotatedString(latex),
                         fontSize = 16.sp,
                         lineHeight = 22.sp,
                         softWrap = false,
@@ -639,13 +719,23 @@ fun KaTeXDisplayBlockCard(
                     )
                 }
             } else {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val containerWidthDp = maxWidth
-                    val targetWidth = maxOf(containerWidthDp, measuredWidthDp.dp)
-                        .coerceAtMost(MAX_MATH_WEBVIEW_WIDTH_DP)
-                    val safeHeight = measuredHeightDp.coerceIn(44, 900).dp
+                val targetWidth = maxOf(containerWidthDp, measuredWidthDp.dp)
+                    .coerceAtMost(MAX_MATH_WEBVIEW_WIDTH_DP)
+                val safeHeight = measuredHeightDp.coerceIn(44, MAX_MATH_WEBVIEW_HEIGHT_DP_INT).dp
 
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { size ->
+                            if (size.width > 0) {
+                                val dp = with(density) { size.width.toDp() }.coerceAtLeast(160.dp)
+                                if (abs(dp.value - containerWidthDp.value) > 2f) {
+                                    containerWidthDp = dp
+                                }
+                            }
+                        }
+                ) {
+                    DisableSelection {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -653,6 +743,11 @@ fun KaTeXDisplayBlockCard(
                         ) {
                             AndroidView(
                                 factory = { ctx ->
+                                    if (!tryAcquireMathWebViewSlot()) {
+                                        webViewFailed = true
+                                        return@AndroidView android.view.View(ctx)
+                                    }
+                                    val isReleased = AtomicBoolean(false)
                                     runCatching {
                                         PassThroughMathWebView(ctx).apply {
                                             layoutParams = ViewGroup.LayoutParams(
@@ -660,11 +755,16 @@ fun KaTeXDisplayBlockCard(
                                                 ViewGroup.LayoutParams.MATCH_PARENT
                                             )
                                             configureMathWebView(this)
+                                            attachSafeMathWebViewClient(this, isReleased) {
+                                                webViewFailed = true
+                                            }
                                             addJavascriptInterface(
                                                 MathSizeBridge { w, h ->
-                                                    val clampedW = w.coerceIn(1, MAX_MATH_WEBVIEW_WIDTH_DP.value.toInt())
-                                                    val clampedH = h.coerceIn(44, 900)
+                                                    if (isReleased.get()) return@MathSizeBridge
+                                                    val clampedW = w.coerceIn(1, MAX_MATH_WEBVIEW_WIDTH_DP_INT)
+                                                    val clampedH = h.coerceIn(44, MAX_MATH_WEBVIEW_HEIGHT_DP_INT)
                                                     post {
+                                                        if (isReleased.get()) return@post
                                                         if (abs(clampedW - measuredWidthDp) > 2) {
                                                             measuredWidthDp = clampedW
                                                         }
@@ -675,27 +775,30 @@ fun KaTeXDisplayBlockCard(
                                                 },
                                                 "AndroidMath"
                                             )
-                                            tag = html
+                                            tag = MathWebViewTag(html, isReleased)
                                             loadDataWithBaseURL(KATEX_BASE_URL, html, "text/html", "UTF-8", null)
                                         }
                                     }.getOrElse {
+                                        if (isReleased.compareAndSet(false, true)) {
+                                            releaseMathWebViewSlot()
+                                        }
                                         webViewFailed = true
                                         android.view.View(ctx)
                                     }
                                 },
                                 update = { view ->
-                                    if (view is WebView && view.tag != html) {
-                                        view.tag = html
-                                        view.loadDataWithBaseURL(KATEX_BASE_URL, html, "text/html", "UTF-8", null)
+                                    if (view is WebView) {
+                                        val holder = view.tag as? MathWebViewTag
+                                        if (holder != null && !holder.isReleased.get() && holder.html != html) {
+                                            holder.html = html
+                                            view.loadDataWithBaseURL(KATEX_BASE_URL, html, "text/html", "UTF-8", null)
+                                        }
                                     }
                                 },
                                 onRelease = { view ->
                                     if (view is WebView) {
-                                        runCatching {
-                                            view.stopLoading()
-                                            view.removeJavascriptInterface("AndroidMath")
-                                            view.destroy()
-                                        }
+                                        val holder = view.tag as? MathWebViewTag
+                                        safeDestroyMathWebView(view, holder?.isReleased ?: AtomicBoolean(false))
                                     }
                                 },
                                 modifier = Modifier
@@ -703,12 +806,12 @@ fun KaTeXDisplayBlockCard(
                                     .height(safeHeight)
                             )
                         }
-                        HorizontalMathScrollIndicator(
-                            scrollValue = hScrollState.value,
-                            maxScrollValue = hScrollState.maxValue,
-                            viewportWidthDp = containerWidthDp
-                        )
                     }
+                    HorizontalMathScrollIndicator(
+                        scrollValue = hScrollState.value,
+                        maxScrollValue = hScrollState.maxValue,
+                        viewportWidthDp = containerWidthDp
+                    )
                 }
             }
         }
@@ -723,53 +826,72 @@ fun KaTeXInlineParagraphView(
     codeBgColor: Color,
     fontSizeSp: Float = 16f,
     isItalic: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fallbackContent: (@Composable () -> Unit)? = null
 ) {
+    val density = LocalDensity.current
+    val initialWidthDp = (LocalConfiguration.current.screenWidthDp - 48).coerceAtLeast(160).dp
+    var containerWidthDp by remember { mutableStateOf(initialWidthDp) }
+    val containerWidthCss = containerWidthDp.value.toInt().coerceAtLeast(160)
+
     val textColorHex = textColor.toCssHex()
     val codeColorHex = codeTextColor.toCssHex()
     val codeBgRgba = codeBgColor.toCssRgba()
+    val html = remember(segments, textColorHex, codeColorHex, codeBgRgba, fontSizeSp, isItalic, containerWidthCss) {
+        buildInlineMathHtml(
+            segments = segments,
+            textColorHex = textColorHex,
+            codeColorHex = codeColorHex,
+            codeBgRgba = codeBgRgba,
+            fontSizeSp = fontSizeSp,
+            isItalic = isItalic,
+            containerWidthCss = containerWidthCss
+        )
+    }
 
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val containerWidthDp = maxWidth
-        val containerWidthCss = containerWidthDp.value.toInt().coerceAtLeast(160)
-        val html = remember(segments, textColorHex, codeColorHex, codeBgRgba, fontSizeSp, isItalic, containerWidthCss) {
-            buildInlineMathHtml(
-                segments = segments,
-                textColorHex = textColorHex,
-                codeColorHex = codeColorHex,
-                codeBgRgba = codeBgRgba,
-                fontSizeSp = fontSizeSp,
-                isItalic = isItalic,
-                containerWidthCss = containerWidthCss
-            )
-        }
-        var webViewFailed by remember(html) { mutableStateOf(false) }
-        var measuredWidthDp by remember(html) { mutableIntStateOf(0) }
-        var measuredHeightDp by remember(html) { mutableIntStateOf(36) }
-        val hScrollState = rememberScrollState()
+    var webViewFailed by remember(segments) { mutableStateOf(false) }
+    var measuredWidthDp by remember(html) { mutableIntStateOf(0) }
+    var measuredHeightDp by remember(html) { mutableIntStateOf(36) }
+    val hScrollState = rememberScrollState()
 
-        if (webViewFailed) {
-            val fallback = remember(segments) {
-                segments.joinToString("") { seg ->
-                    when (seg) {
-                        is InlineMathSegment.Text -> seg.text
-                        is InlineMathSegment.Math -> LatexUnicodeFormatter.formatToReadableUnicode(seg.latex)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+                if (size.width > 0) {
+                    val dp = with(density) { size.width.toDp() }.coerceAtLeast(160.dp)
+                    if (abs(dp.value - containerWidthDp.value) > 4f) {
+                        containerWidthDp = dp
                     }
                 }
             }
-            Text(
-                text = fallback,
-                fontSize = fontSizeSp.sp,
-                fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
-                color = textColor,
-                modifier = Modifier.fillMaxWidth()
-            )
+    ) {
+        if (webViewFailed) {
+            if (fallbackContent != null) {
+                fallbackContent()
+            } else {
+                val fallback = remember(segments) {
+                    segments.joinToString("") { seg ->
+                        when (seg) {
+                            is InlineMathSegment.Text -> seg.text
+                            is InlineMathSegment.Math -> LatexUnicodeFormatter.formatToReadableUnicode(seg.latex)
+                        }
+                    }
+                }
+                Text(
+                    text = fallback,
+                    fontSize = fontSizeSp.sp,
+                    fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
+                    color = textColor,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         } else {
             val targetWidth = maxOf(containerWidthDp, measuredWidthDp.dp)
                 .coerceAtMost(MAX_MATH_WEBVIEW_WIDTH_DP)
-            val safeHeight = measuredHeightDp.coerceIn(28, 900).dp
+            val safeHeight = measuredHeightDp.coerceIn(28, MAX_MATH_WEBVIEW_HEIGHT_DP_INT).dp
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            DisableSelection {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -777,6 +899,11 @@ fun KaTeXInlineParagraphView(
                 ) {
                     AndroidView(
                         factory = { ctx ->
+                            if (!tryAcquireMathWebViewSlot()) {
+                                webViewFailed = true
+                                return@AndroidView android.view.View(ctx)
+                            }
+                            val isReleased = AtomicBoolean(false)
                             runCatching {
                                 PassThroughMathWebView(ctx).apply {
                                     layoutParams = ViewGroup.LayoutParams(
@@ -784,11 +911,16 @@ fun KaTeXInlineParagraphView(
                                         ViewGroup.LayoutParams.MATCH_PARENT
                                     )
                                     configureMathWebView(this)
+                                    attachSafeMathWebViewClient(this, isReleased) {
+                                        webViewFailed = true
+                                    }
                                     addJavascriptInterface(
                                         MathSizeBridge { w, h ->
-                                            val clampedW = w.coerceIn(1, MAX_MATH_WEBVIEW_WIDTH_DP.value.toInt())
-                                            val clampedH = h.coerceIn(28, 900)
+                                            if (isReleased.get()) return@MathSizeBridge
+                                            val clampedW = w.coerceIn(1, MAX_MATH_WEBVIEW_WIDTH_DP_INT)
+                                            val clampedH = h.coerceIn(28, MAX_MATH_WEBVIEW_HEIGHT_DP_INT)
                                             post {
+                                                if (isReleased.get()) return@post
                                                 if (abs(clampedW - measuredWidthDp) > 2) {
                                                     measuredWidthDp = clampedW
                                                 }
@@ -799,27 +931,30 @@ fun KaTeXInlineParagraphView(
                                         },
                                         "AndroidMath"
                                     )
-                                    tag = html
+                                    tag = MathWebViewTag(html, isReleased)
                                     loadDataWithBaseURL(KATEX_BASE_URL, html, "text/html", "UTF-8", null)
                                 }
                             }.getOrElse {
+                                if (isReleased.compareAndSet(false, true)) {
+                                    releaseMathWebViewSlot()
+                                }
                                 webViewFailed = true
                                 android.view.View(ctx)
                             }
                         },
                         update = { view ->
-                            if (view is WebView && view.tag != html) {
-                                view.tag = html
-                                view.loadDataWithBaseURL(KATEX_BASE_URL, html, "text/html", "UTF-8", null)
+                            if (view is WebView) {
+                                val holder = view.tag as? MathWebViewTag
+                                if (holder != null && !holder.isReleased.get() && holder.html != html) {
+                                    holder.html = html
+                                    view.loadDataWithBaseURL(KATEX_BASE_URL, html, "text/html", "UTF-8", null)
+                                }
                             }
                         },
                         onRelease = { view ->
                             if (view is WebView) {
-                                runCatching {
-                                    view.stopLoading()
-                                    view.removeJavascriptInterface("AndroidMath")
-                                    view.destroy()
-                                }
+                                val holder = view.tag as? MathWebViewTag
+                                safeDestroyMathWebView(view, holder?.isReleased ?: AtomicBoolean(false))
                             }
                         },
                         modifier = Modifier
@@ -827,13 +962,13 @@ fun KaTeXInlineParagraphView(
                             .height(safeHeight)
                     )
                 }
-                HorizontalMathScrollIndicator(
-                    scrollValue = hScrollState.value,
-                    maxScrollValue = hScrollState.maxValue,
-                    viewportWidthDp = containerWidthDp,
-                    horizontalPadding = 0.dp
-                )
             }
+            HorizontalMathScrollIndicator(
+                scrollValue = hScrollState.value,
+                maxScrollValue = hScrollState.maxValue,
+                viewportWidthDp = containerWidthDp,
+                horizontalPadding = 0.dp
+            )
         }
     }
 }

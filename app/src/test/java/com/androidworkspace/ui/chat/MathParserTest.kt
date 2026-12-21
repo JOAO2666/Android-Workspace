@@ -240,7 +240,10 @@ class MathParserTest {
         assertEquals("⊢", LatexUnicodeFormatter.formatToReadableUnicode("\\vdash"))
         assertEquals("⊨", LatexUnicodeFormatter.formatToReadableUnicode("\\models"))
         assertEquals("(a)", LatexUnicodeFormatter.formatToReadableUnicode("\\bigl(a\\bigr)"))
-        assertTrue(needsRichKaTeXWebView(parseInlineMathSegments("Transição \$q_0 \\xrightarrow{a/0} q_1\$")))
+        assertFalse(needsRichKaTeXWebView(parseInlineMathSegments("Transição \$q_0 \\xrightarrow{a/0} q_1\$")))
+        assertFalse(needsRichKaTeXWebView(parseInlineMathSegments("Conjunto \$\\mathbb{R}\$ e \$\\text{ou}\$ e \$\\left(a\\right)\$ e \$q_{01}\$")))
+        assertTrue(needsRichKaTeXWebView(parseInlineMathSegments("Soma \$\\sum_{i=1}^n i\$")))
+        assertTrue(needsRichKaTeXWebView(parseInlineMathSegments("Integral \$\\int_0^1 x\\,dx\$")))
 
         val escapedUnderscore = androidx.compose.ui.text.buildAnnotatedString {
             appendInlineLatexToAnnotatedString(this, "a\\_b")
@@ -295,5 +298,20 @@ class MathParserTest {
         )
         assertFalse(html.contains("*Calcule"))
         assertFalse(html.contains("agora*"))
+    }
+
+    @Test
+    fun testFindStreamingSplitIndex_respectsDisplayMathAndMultiParagraph() {
+        val unclosedDollar = "Intro\n\n$$\nx = 1\n\ny = 2"
+        assertEquals("Intro\n\n".length, findStreamingSplitIndex(unclosedDollar))
+
+        val closedDollar = "Intro\n\n$$\nx = 1\n\ny = 2\n$$\n\nOutro"
+        assertEquals(closedDollar.indexOf("Outro"), findStreamingSplitIndex(closedDollar))
+
+        val unclosedBracket = "Inicio\n\n\\[\na = 1\n\nb = 2"
+        assertEquals("Inicio\n\n".length, findStreamingSplitIndex(unclosedBracket))
+
+        val closedBracket = "Inicio\n\n\\[\na = 1\n\nb = 2\n\\]\n\nFim"
+        assertEquals(closedBracket.indexOf("Fim"), findStreamingSplitIndex(closedBracket))
     }
 }

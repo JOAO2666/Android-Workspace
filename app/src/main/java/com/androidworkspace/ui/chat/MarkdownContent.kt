@@ -885,32 +885,71 @@ private class StreamingPrefixCache {
     var blocks: List<MarkdownBlock> = emptyList()
 }
 
-private fun findStreamingSplitIndex(raw: String): Int {
+internal fun findStreamingSplitIndex(raw: String): Int {
     var openFenceLen = 0
+    var inDoubleDollar = false
+    var inBracket = false
     var lastBoundary = 0
     var lineStart = 0
     val len = raw.length
     var i = 0
     while (i <= len) {
         if (i == len || raw[i] == '\n') {
-            val line = raw.substring(lineStart, i).trimStart()
+            val rawLine = raw.substring(lineStart, i)
+            val line = rawLine.trimStart()
             if (openFenceLen == 0) {
                 val fence = parseFenceOpen(line)
                 if (fence != null) {
                     openFenceLen = fence.first
-                } else if (i + 1 < len && raw[i] == '\n' && raw[i + 1] == '\n' && !hasUnclosedDisplayMath(raw.substring(0, i + 1))) {
-                    var end = i + 2
-                    while (end < len && raw[end] == '\n') {
-                        end++
+                } else {
+                    // Incrementally scan this line for display math delimiters
+                    var j = 0
+                    var inCode = false
+                    while (j < rawLine.length) {
+                        val ch = rawLine[j]
+                        if (ch == '`') {
+                            inCode = !inCode
+                            j++
+                            continue
+                        }
+                        if (!inCode) {
+                            if (ch == '\\' && j + 1 < rawLine.length) {
+                                if (rawLine[j + 1] == '[' && !inDoubleDollar) {
+                                    inBracket = true
+                                    j += 2
+                                    continue
+                                }
+                                if (rawLine[j + 1] == ']' && inBracket) {
+                                    inBracket = false
+                                    j += 2
+                                    continue
+                                }
+                                j += 2
+                                continue
+                            }
+                            if (ch == '$' && j + 1 < rawLine.length && rawLine[j + 1] == '$' && !inBracket) {
+                                inDoubleDollar = !inDoubleDollar
+                                j += 2
+                                continue
+                            }
+                        }
+                        j++
                     }
-                    lastBoundary = end
-                    lineStart = end
-                    i = end
-                    continue
+
+                    if (i + 1 < len && raw[i] == '\n' && raw[i + 1] == '\n' && !inDoubleDollar && !inBracket) {
+                        var end = i + 2
+                        while (end < len && raw[end] == '\n') {
+                            end++
+                        }
+                        lastBoundary = end
+                        lineStart = end
+                        i = end
+                        continue
+                    }
                 }
             } else if (isFenceClose(line, openFenceLen)) {
                 openFenceLen = 0
-                if (i + 1 < len && raw[i] == '\n' && raw[i + 1] == '\n') {
+                if (i + 1 < len && raw[i] == '\n' && raw[i + 1] == '\n' && !inDoubleDollar && !inBracket) {
                     var end = i + 2
                     while (end < len && raw[end] == '\n') {
                         end++
@@ -1741,7 +1780,23 @@ private fun MarkdownLineOrMath(
             codeBgColor = codeBg,
             fontSizeSp = if (style.fontSize.value > 0f) style.fontSize.value else 16f,
             isItalic = fontStyle == FontStyle.Italic,
-            modifier = modifier
+            modifier = modifier,
+            fallbackContent = {
+                ClickableMarkdownText(
+                    annotated = buildInlineMarkdown(
+                        text = rawText,
+                        primaryColor = primaryColor,
+                        codeColor = codeColor,
+                        codeBg = codeBg,
+                        linkInteractionListener = linkListener
+                    ),
+                    style = style,
+                    fontStyle = fontStyle,
+                    color = color,
+                    context = context,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         )
     } else {
         ClickableMarkdownText(

@@ -27,10 +27,10 @@ private val SUPPORTED_MATH_ENVS = setOf(
 private val BEGIN_ENV_REGEX = Regex("""\\begin\{([a-zA-Z]+\*?)\}""")
 
 private val RICH_KATEX_COMMAND_REGEX = Regex(
-    """\\(?:frac|dfrac|tfrac|cfrac|sqrt|sum|prod|int|iint|iiint|oint|lim|begin|binom|vec|hat|widehat|bar|overline|underline|tilde|widetilde|dot|ddot|overset|underset|stackrel|xrightarrow|xleftarrow|xRightarrow|xLeftarrow|xhookrightarrow|xmapsto|left|right|boxed|cancel|text|mathrm|mathbf|mathbb|mathcal|color|displaystyle|matrix|cases)(?![a-zA-Z])|\\\\"""
+    """\\(?:frac|dfrac|tfrac|cfrac|sqrt|sum|prod|int|iint|iiint|oint|lim|begin|binom|overset|underset|stackrel|matrix|cases)(?![a-zA-Z])|\\\\"""
 )
 
-private val BRACED_SCRIPT_REGEX = Regex("""[\^_]\{([^}]{3,})\}""")
+private val BRACED_SCRIPT_REGEX = Regex("""[\^_]\{(?:[^}]*\\[^}]*|[^}]{8,})\}""")
 
 private val CURRENCY_MATH_CHARS = setOf('\\', '^', '_', '=', '<', '>', '+', '-', '*', '/')
 
