@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.settings
 
+import com.androidworkspace.ui.i18n.t
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,13 +67,13 @@ fun TosDialog(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Terms of Use",
+                        text = t("Terms of Use", "Termos de Uso"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Welcome to Android WorkSpace",
+                        text = t("Welcome to Android WorkSpace", "Bem-vindo ao Android WorkSpace"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -87,7 +88,7 @@ fun TosDialog(
                     .verticalScroll(scrollState)
             ) {
                 Text(
-                    text = "Before using Android WorkSpace, please review and accept the terms of use and execution policies:",
+                    text = t("Before using Android WorkSpace, please review and accept the terms of use and execution policies:", "Antes de usar o Android WorkSpace, revise e aceite os termos de uso:"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -95,21 +96,21 @@ fun TosDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 TosItem(
-                    title = "1. Autonomous Agent Execution",
+                    title = t("1. Autonomous Agent Execution", "1. Execução autônoma do agente"),
                     body = "Android WorkSpace executes the Antigravity CLI engine natively on your device via glibc emulation. The agent can run shell commands, write files, and inspect project directories according to your selected Tool Permission Mode."
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 TosItem(
-                    title = "2. Google & AI Service Terms",
+                    title = t("2. Google & AI Service Terms", "2. Termos do Google e serviços de IA"),
                     body = "Prompts, code excerpts, and tool outputs are transmitted to AI providers (Google AI, Anthropic) to generate reasoning turns. Use is governed by Google Terms of Service and Generative AI Prohibited Use Policy."
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 TosItem(
-                    title = "3. Local Sandboxing & Data Control",
+                    title = t("3. Local Sandboxing & Data Control", "3. Sandbox local e controle de dados"),
                     body = "All session logs, workspaces, and credentials are stored securely in local private application storage within this application container. You may clear your cache, delete workspaces, or revoke authentication tokens at any time."
                 )
             }
@@ -124,12 +125,12 @@ fun TosDialog(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                Text("Accept & Continue", fontWeight = FontWeight.Bold)
+                Text(t("Accept & Continue", "Aceitar e continuar"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDecline) {
-                Text("Decline & Exit")
+                Text(t("Decline & Exit", "Recusar e sair"))
             }
         }
     )

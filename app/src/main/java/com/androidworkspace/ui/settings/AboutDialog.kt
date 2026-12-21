@@ -1,5 +1,7 @@
 package com.androidworkspace.ui.settings
 
+import com.androidworkspace.ui.i18n.t
+import com.androidworkspace.ui.i18n.AppLocalization
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -107,7 +109,7 @@ fun AboutDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "About Developer & Project",
+                                text = t("About Developer & Project", "Sobre o desenvolvedor e o projeto"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -124,7 +126,7 @@ fun AboutDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Text(
-                    text = "CONNECT & SUPPORT",
+                    text = t("CONNECT & SUPPORT", "CONTATO E APOIO"),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -163,7 +165,7 @@ fun AboutDialog(
 
                 AboutLinkRow(
                     icon = Icons.Default.Group,
-                    title = "Support Telegram Group",
+                    title = t("Support Telegram Group", "Grupo de suporte no Telegram"),
                     subtitle = "t.me/androidworkspace",
                     enabled = true,
                     onClick = { openExternalUrl(context, "https://t.me/androidworkspace") }
@@ -172,7 +174,7 @@ fun AboutDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(t("Close", "Fechar"))
             }
         }
     )
@@ -249,7 +251,7 @@ private fun openExternalUrl(context: Context, url: String) {
         }
         context.startActivity(intent)
     }.onFailure {
-        Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, AppLocalization.tr(context, "Unable to open link", "Não foi possível abrir o link"), Toast.LENGTH_SHORT).show()
     }
 }
 

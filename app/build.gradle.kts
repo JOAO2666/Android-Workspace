@@ -10,10 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "com.androidworkspace"
-        minSdk = 29
+        minSdk = 27
         targetSdk = 35
-        versionCode = 97
-        versionName = "1.2.75"
+        versionCode = 98
+        versionName = "1.2.76"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

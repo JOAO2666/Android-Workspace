@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.chat
 
+import com.androidworkspace.ui.i18n.t
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -193,7 +194,7 @@ fun LiveVoiceOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Minimize Live Voice and show chat",
+                                contentDescription = t("Minimize Live Voice and show chat", "Minimizar Voz ao Vivo"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -395,12 +396,12 @@ fun LiveVoiceOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.FrontHand,
-                                        contentDescription = "Interrupt AI and speak"
+                                        contentDescription = t("Interrupt AI and speak", "Interromper IA e falar")
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Interrupt",
+                                    text = t("Interrupt", "Interromper"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (canInterrupt) {
                                         MaterialTheme.colorScheme.onSurface
@@ -426,12 +427,12 @@ fun LiveVoiceOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "End Live Voice session"
+                                        contentDescription = t("End Live Voice session", "Encerrar Voz ao Vivo")
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "End",
+                                    text = t("End", "Encerrar"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
                                     maxLines = 1
@@ -820,7 +821,7 @@ private fun OverlayPermissionAssistChip(
             },
             label = {
                 Text(
-                    text = "Float outside app",
+                    text = t("Float outside app", "Flutuar fora do app"),
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -1173,7 +1174,7 @@ fun MinimizedVoiceComposerDock(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Image",
+                    text = t("Image", "Foto"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1199,7 +1200,7 @@ fun MinimizedVoiceComposerDock(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "End",
+                    text = t("End", "Encerrar"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

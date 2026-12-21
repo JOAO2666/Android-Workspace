@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.todo
 
+import com.androidworkspace.ui.i18n.t
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -326,7 +327,7 @@ fun TodoScreen(
                         IconButton(onClick = { selectedIds = emptySet() }) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Clear selection"
+                                contentDescription = t("Clear selection", "Limpar seleção")
                             )
                         }
                     },
@@ -374,7 +375,7 @@ fun TodoScreen(
                         }) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Delete selected"
+                                contentDescription = t("Delete selected", "Excluir selecionadas")
                             )
                         }
                     },
@@ -389,7 +390,7 @@ fun TodoScreen(
                             IconButton(onClick = onOpenDrawer) {
                                 Icon(
                                     imageVector = Icons.Default.Menu,
-                                    contentDescription = "Open navigation menu"
+                                    contentDescription = t("Open navigation menu", "Abrir menu")
                                 )
                             }
                         }
@@ -397,7 +398,7 @@ fun TodoScreen(
                     title = {
                         Column {
                             Text(
-                                text = "To-Do List",
+                                text = t("To-Do List", "Tarefas"),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -417,14 +418,14 @@ fun TodoScreen(
                         }) {
                             Icon(
                                 imageVector = if (showSearchBar) Icons.Default.Clear else Icons.Default.Search,
-                                contentDescription = "Search tasks"
+                                contentDescription = t("Search tasks", "Buscar tarefas")
                             )
                         }
                         Box {
                             IconButton(onClick = { showSortMenu = true }) {
                                 Icon(
                                     imageVector = Icons.Default.Sort,
-                                    contentDescription = "Sort tasks"
+                                    contentDescription = t("Sort tasks", "Ordenar tarefas")
                                 )
                             }
                             DropdownMenu(
@@ -489,7 +490,7 @@ fun TodoScreen(
                             IconButton(onClick = { showMoreMenu = true }) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More options"
+                                    contentDescription = t("More options", "Mais opções")
                                 )
                             }
                             DropdownMenu(
@@ -816,7 +817,7 @@ fun TodoScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "All Categories",
+                                        text = t("All Categories", "Todas as categorias"),
                                         fontWeight = if (selectedCategory == null) FontWeight.SemiBold else FontWeight.Normal
                                     )
                                 },
@@ -955,7 +956,7 @@ fun TodoScreen(
                                 when (direction) {
                                     SwipeToDismissBoxValue.StartToEnd -> Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Toggle done",
+                                        contentDescription = t("Toggle done", "Marcar concluída"),
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.graphicsLayer {
                                             scaleX = iconScale
@@ -964,7 +965,7 @@ fun TodoScreen(
                                     )
                                     SwipeToDismissBoxValue.EndToStart -> Icon(
                                         imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = "Delete task",
+                                        contentDescription = t("Delete task", "Excluir tarefa"),
                                         tint = MaterialTheme.colorScheme.onErrorContainer,
                                         modifier = Modifier.graphicsLayer {
                                             scaleX = iconScale
@@ -1081,7 +1082,7 @@ fun TodoScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Scan Repo TODOs",
+                    text = t("Scan Repo TODOs", "Buscar TODOs no código"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1102,7 +1103,7 @@ fun TodoScreen(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Text(
-                                text = "Scanning workspace files for TODO/FIXME/BUG comments...",
+                                text = t("Scanning workspace files for TODO/FIXME/BUG comments...", "Procurando comentários TODO/FIXME/BUG no projeto..."),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1121,13 +1122,13 @@ fun TodoScreen(
                             horizontalArrangement = Arrangement.End
                         ) {
                             TextButton(onClick = { showRepoScanSheet = false }) {
-                                Text("Close")
+                                Text(t("Close", "Fechar"))
                             }
                         }
                     }
                     scannedRepoTodos.isEmpty() -> {
                         Text(
-                            text = "No new TODO, FIXME, or BUG comments found in this workspace.",
+                            text = t("No new TODO, FIXME, or BUG comments found in this workspace.", "Nenhum novo TODO, FIXME ou BUG encontrado neste projeto."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1138,7 +1139,7 @@ fun TodoScreen(
                             horizontalArrangement = Arrangement.End
                         ) {
                             TextButton(onClick = { showRepoScanSheet = false }) {
-                                Text("Close")
+                                Text(t("Close", "Fechar"))
                             }
                         }
                     }
@@ -1209,7 +1210,7 @@ fun TodoScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextButton(onClick = { showRepoScanSheet = false }) {
-                                Text("Cancel")
+                                Text(t("Cancel", "Cancelar"))
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             val selectedComments = scannedRepoTodos.filterIndexed { idx, _ -> idx in selectedRepoIndices }
@@ -2215,7 +2216,7 @@ private fun TodoEditorBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(

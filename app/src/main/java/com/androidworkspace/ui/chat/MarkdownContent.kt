@@ -57,6 +57,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.ui.text.style.TextOverflow
 import com.androidworkspace.service.AppSettings
 import com.androidworkspace.service.FileOpener
+import com.androidworkspace.ui.i18n.AppLocalization
+import com.androidworkspace.ui.i18n.t
 import com.androidworkspace.ui.components.highlightCodeLine
 import com.androidworkspace.ui.components.rememberCodeHighlightColors
 import com.androidworkspace.ui.theme.AgyMotion
@@ -129,6 +131,7 @@ sealed class MarkdownBlock {
     ) : MarkdownBlock()
     data class ImageBlock(val alt: String, val path: String) : MarkdownBlock()
     data class FileAttachmentBlock(val fileName: String, val rawPath: String) : MarkdownBlock()
+    data class MathBlock(val latex: String) : MarkdownBlock()
 }
 
 private val CODE_LINK_REGEX = Regex(
@@ -442,7 +445,12 @@ private fun parseTextImagesAndTables(
 ): List<MarkdownBlock> {
     return parseTextAndImages(text, seenImageKeys).flatMap { block ->
         when (block) {
-            is MarkdownBlock.TextBlock -> splitTextAndTables(block.text)
+            is MarkdownBlock.TextBlock -> splitTextAndMathBlocks(block.text).flatMap { mathOrText ->
+                when (mathOrText) {
+                    is MarkdownBlock.TextBlock -> splitTextAndTables(mathOrText.text)
+                    else -> listOf(mathOrText)
+                }
+            }
             else -> listOf(block)
         }
     }
@@ -612,9 +620,9 @@ suspend fun saveImageToPictures(context: Context, sourceFilePath: String) {
     val (message, duration) = withContext(Dispatchers.IO) {
         val cleanPath = sourceFilePath.removePrefix("file://")
         val sourceFile = resolveImageFile(context, cleanPath)
-            ?: return@withContext "Image file not found or inaccessible" to Toast.LENGTH_SHORT
+            ?: return@withContext AppLocalization.tr(context, "Image file not found or inaccessible", "Imagem não encontrada ou inacessível") to Toast.LENGTH_SHORT
         if (!sourceFile.exists() || !sourceFile.isFile) {
-            return@withContext "Image file not found or inaccessible" to Toast.LENGTH_SHORT
+            return@withContext AppLocalization.tr(context, "Image file not found or inaccessible", "Imagem não encontrada ou inacessível") to Toast.LENGTH_SHORT
         }
 
         try {
@@ -649,7 +657,7 @@ suspend fun saveImageToPictures(context: Context, sourceFilePath: String) {
                         contentValues.clear()
                         contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
                         context.contentResolver.update(uri, contentValues, null, null)
-                        return@withContext "Saved to Pictures/AndroidWorkspace/$fileName" to Toast.LENGTH_LONG
+                        return@withContext AppLocalization.tr(context, "Saved to Pictures/AndroidWorkspace/$fileName", "Salvo em Imagens/AndroidWorkspace/$fileName") to Toast.LENGTH_LONG
                     } catch (e: Exception) {
                         runCatching { context.contentResolver.delete(uri, null, null) }
                         throw e
@@ -662,9 +670,9 @@ suspend fun saveImageToPictures(context: Context, sourceFilePath: String) {
             if (!picturesDir.exists()) picturesDir.mkdirs()
             val destFile = File(picturesDir, fileName)
             sourceFile.copyTo(destFile, overwrite = true)
-            "Saved to Pictures/AndroidWorkspace/$fileName" to Toast.LENGTH_LONG
+            AppLocalization.tr(context, "Saved to Pictures/AndroidWorkspace/$fileName", "Salvo em Imagens/AndroidWorkspace/$fileName") to Toast.LENGTH_LONG
         } catch (e: Exception) {
-            "Failed to save: ${e.message}" to Toast.LENGTH_SHORT
+            AppLocalization.tr(context, "Failed to save: ${e.message}", "Erro ao salvar: ${e.message}") to Toast.LENGTH_SHORT
         }
     }
     withContext(Dispatchers.Main) {
@@ -806,7 +814,7 @@ fun ImageCard(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (fileExists) "Image ready" else "Generating image file...",
+                            text = if (fileExists) t("Image ready", "Imagem pronta") else t("Generating image file...", "Gerando imagem..."),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -865,7 +873,7 @@ fun ImageCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isSaving) "Saving..." else "Save",
+                        text = if (isSaving) t("Saving...", "Salvando...") else t("Save", "Salvar"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -893,7 +901,7 @@ private fun findStreamingSplitIndex(raw: String): Int {
                 val fence = parseFenceOpen(line)
                 if (fence != null) {
                     openFenceLen = fence.first
-                } else if (i + 1 < len && raw[i] == '\n' && raw[i + 1] == '\n') {
+                } else if (i + 1 < len && raw[i] == '\n' && raw[i + 1] == '\n' && !hasUnclosedDisplayMath(raw.substring(0, i + 1))) {
                     var end = i + 2
                     while (end < len && raw[end] == '\n') {
                         end++
@@ -989,7 +997,7 @@ private fun MarkdownBlockList(
                     t
                 }
                 if (isMeaningfulText(clean)) {
-                    RichMarkdownTextBlock(text = clean)
+                    RichMarkdownTextBlock(text = clean, isStreaming = isStreaming)
                 }
             }
 
@@ -999,6 +1007,10 @@ private fun MarkdownBlockList(
 
             is MarkdownBlock.TableBlock -> {
                 MarkdownTableBlock(block = block)
+            }
+
+            is MarkdownBlock.MathBlock -> {
+                KaTeXDisplayBlockCard(latex = block.latex, isStreaming = isStreaming)
             }
 
             is MarkdownBlock.ImageBlock -> {
@@ -1122,7 +1134,7 @@ private fun DiffViewer(
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = if (showAllLines) "Show less" else "Show more (${lines.size - MAX_DIFF_PREVIEW_LINES})",
+                        text = if (showAllLines) t("Show less", "Mostrar menos") else t("Show more (${lines.size - MAX_DIFF_PREVIEW_LINES})", "Mostrar mais (${lines.size - MAX_DIFF_PREVIEW_LINES})"),
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
@@ -1236,7 +1248,7 @@ private fun CodeBlockCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "$lineCount lines",
+                        text = if (lineCount == 1) t("1 line", "1 linha") else t("$lineCount lines", "$lineCount linhas"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = FontFamily.Monospace,
@@ -1279,9 +1291,9 @@ private fun CodeBlockCard(
                                 clipboard.setPrimaryClip(clip)
                             }.onSuccess {
                                 isCopied = true
-                                Toast.makeText(context, "Copied code to clipboard!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppLocalization.tr(context, "Copied code to clipboard!", "Código copiado!"), Toast.LENGTH_SHORT).show()
                             }.onFailure {
-                                Toast.makeText(context, "Code too large to copy to clipboard", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppLocalization.tr(context, "Code too large to copy to clipboard", "Código grande demais para copiar"), Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.size(48.dp)
@@ -1485,7 +1497,7 @@ fun FileAttachmentCard(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Open",
+                    text = t("Open", "Abrir"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1498,7 +1510,7 @@ fun FileAttachmentCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.Share,
-                    contentDescription = "Share file",
+                    contentDescription = t("Share file", "Compartilhar arquivo"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1709,9 +1721,54 @@ private fun MarkdownHeadingText(
  * and paragraph text with inline formatting.
  */
 @Composable
+private fun MarkdownLineOrMath(
+    rawText: String,
+    isStreaming: Boolean,
+    style: TextStyle,
+    color: Color,
+    primaryColor: Color,
+    codeColor: Color,
+    codeBg: Color,
+    linkListener: LinkInteractionListener,
+    context: Context,
+    modifier: Modifier = Modifier,
+    fontStyle: FontStyle? = null
+) {
+    val mathSegments = remember(rawText) { parseInlineMathSegments(rawText) }
+    val useKaTeX = !isStreaming && remember(mathSegments) { needsRichKaTeXWebView(mathSegments) }
+    if (useKaTeX) {
+        KaTeXInlineParagraphView(
+            segments = mathSegments,
+            textColor = color,
+            codeTextColor = codeColor,
+            codeBgColor = codeBg,
+            fontSizeSp = if (style.fontSize.value > 0f) style.fontSize.value else 16f,
+            isItalic = fontStyle == FontStyle.Italic,
+            modifier = modifier
+        )
+    } else {
+        ClickableMarkdownText(
+            annotated = buildInlineMarkdown(
+                text = rawText,
+                primaryColor = primaryColor,
+                codeColor = codeColor,
+                codeBg = codeBg,
+                linkInteractionListener = linkListener
+            ),
+            style = style,
+            fontStyle = fontStyle,
+            color = color,
+            context = context,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
 fun RichMarkdownTextBlock(
     text: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isStreaming: Boolean = false
 ) {
     val context = LocalContext.current
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -1839,17 +1896,16 @@ fun RichMarkdownTextBlock(
                                     .background(MaterialTheme.colorScheme.primary)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            ClickableMarkdownText(
-                                annotated = buildInlineMarkdown(
-                                    text = quote,
-                                    primaryColor = primaryColor,
-                                    codeColor = codeColor,
-                                    codeBg = codeBg,
-                                    linkInteractionListener = linkListener
-                                ),
+                            MarkdownLineOrMath(
+                                rawText = quote,
+                                isStreaming = isStreaming,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontStyle = FontStyle.Italic,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                primaryColor = primaryColor,
+                                codeColor = codeColor,
+                                codeBg = codeBg,
+                                linkListener = linkListener,
                                 context = context,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1875,16 +1931,15 @@ fun RichMarkdownTextBlock(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(start = 4.dp, end = 8.dp)
                             )
-                            ClickableMarkdownText(
-                                annotated = buildInlineMarkdown(
-                                    text = bulletText,
-                                    primaryColor = primaryColor,
-                                    codeColor = codeColor,
-                                    codeBg = codeBg,
-                                    linkInteractionListener = linkListener
-                                ),
+                            MarkdownLineOrMath(
+                                rawText = bulletText,
+                                isStreaming = isStreaming,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
+                                primaryColor = primaryColor,
+                                codeColor = codeColor,
+                                codeBg = codeBg,
+                                linkListener = linkListener,
                                 context = context,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1907,16 +1962,15 @@ fun RichMarkdownTextBlock(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(start = 2.dp, end = 8.dp)
                             )
-                            ClickableMarkdownText(
-                                annotated = buildInlineMarkdown(
-                                    text = itemText,
-                                    primaryColor = primaryColor,
-                                    codeColor = codeColor,
-                                    codeBg = codeBg,
-                                    linkInteractionListener = linkListener
-                                ),
+                            MarkdownLineOrMath(
+                                rawText = itemText,
+                                isStreaming = isStreaming,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
+                                primaryColor = primaryColor,
+                                codeColor = codeColor,
+                                codeBg = codeBg,
+                                linkListener = linkListener,
                                 context = context,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1926,16 +1980,15 @@ fun RichMarkdownTextBlock(
                         Spacer(modifier = Modifier.height(4.dp))
                     }
                     else -> {
-                        ClickableMarkdownText(
-                            annotated = buildInlineMarkdown(
-                                text = line,
-                                primaryColor = primaryColor,
-                                codeColor = codeColor,
-                                codeBg = codeBg,
-                                linkInteractionListener = linkListener
-                            ),
+                        MarkdownLineOrMath(
+                            rawText = line,
+                            isStreaming = isStreaming,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
+                            primaryColor = primaryColor,
+                            codeColor = codeColor,
+                            codeBg = codeBg,
+                            linkListener = linkListener,
                             context = context,
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
@@ -1967,7 +2020,7 @@ private fun handleMarkdownLink(context: Context, rawUrl: String) {
                 FileOpener.openFile(context, resolved, activeWorkspace)
             } else {
                 Log.w("MarkdownContent", "Blocked or unresolved local file link: $trimmed")
-                Toast.makeText(context, "Unable to open file link", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, AppLocalization.tr(context, "Unable to open file link", "Não foi possível abrir o arquivo"), Toast.LENGTH_SHORT).show()
             }
         }
         else -> {
@@ -1980,11 +2033,11 @@ private fun handleMarkdownLink(context: Context, rawUrl: String) {
                     FileOpener.openFile(context, resolved, activeWorkspace)
                 } else {
                     Log.w("MarkdownContent", "Unresolved relative link: $trimmed")
-                    Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, AppLocalization.tr(context, "Unable to open link", "Não foi possível abrir o link"), Toast.LENGTH_SHORT).show()
                 }
             } else {
                 Log.w("MarkdownContent", "Rejected unsupported link scheme '$scheme': $trimmed")
-                Toast.makeText(context, "Unsupported link scheme", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, AppLocalization.tr(context, "Unsupported link scheme", "Tipo de link não suportado"), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -2017,6 +2070,16 @@ fun ClickableMarkdownText(
  * Converts markdown inline styling (***bold-italic***, **bold**, *italic*, ~~strikethrough~~, `code`, [link](url))
  * to Jetpack Compose AnnotatedString.
  */
+private fun AnnotatedString.Builder.appendPlainWithInlineMath(rawSegment: String) {
+    val segments = parseInlineMathSegments(rawSegment)
+    for (seg in segments) {
+        when (seg) {
+            is InlineMathSegment.Text -> append(decodeBasicHtmlEntities(seg.text))
+            is InlineMathSegment.Math -> appendInlineLatexToAnnotatedString(this, seg.latex)
+        }
+    }
+}
+
 fun buildInlineMarkdown(
     text: String,
     primaryColor: Color,
@@ -2028,7 +2091,7 @@ fun buildInlineMarkdown(
         var lastIndex = 0
         for (match in INLINE_MARKDOWN_REGEX.findAll(text)) {
             if (match.range.first > lastIndex) {
-                append(decodeBasicHtmlEntities(text.substring(lastIndex, match.range.first)))
+                appendPlainWithInlineMath(text.substring(lastIndex, match.range.first))
             }
             val token = match.value
             when {
@@ -2094,7 +2157,7 @@ fun buildInlineMarkdown(
             lastIndex = match.range.last + 1
         }
         if (lastIndex < text.length) {
-            append(decodeBasicHtmlEntities(text.substring(lastIndex)))
+            appendPlainWithInlineMath(text.substring(lastIndex))
         }
     }
 }

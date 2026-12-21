@@ -43,6 +43,9 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import com.androidworkspace.ui.i18n.AppLocalization
+import com.androidworkspace.ui.i18n.t
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
@@ -145,6 +148,7 @@ fun SettingsScreen(
     val terminalFontSizeSp by settingsViewModel.terminalFontSizeSp.collectAsState()
     val themeMode by settingsViewModel.themeMode.collectAsState()
     val themePalette by settingsViewModel.themePalette.collectAsState()
+    val appLanguage by settingsViewModel.appLanguage.collectAsState()
     val voiceAutoReadAloud by settingsViewModel.voiceAutoReadAloud.collectAsState()
     val voiceNarrateToolSteps by settingsViewModel.voiceNarrateToolSteps.collectAsState()
     val voiceTtsSpeechRate by settingsViewModel.voiceTtsSpeechRate.collectAsState()
@@ -272,14 +276,14 @@ fun SettingsScreen(
                         IconButton(onClick = onOpenDrawer) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
-                                contentDescription = "Open navigation menu"
+                                contentDescription = t("Open navigation menu", "Abrir menu de navegação")
                             )
                         }
                     }
                 },
                 title = {
                     Text(
-                        text = "Settings & Configuration",
+                        text = t("Settings & Configuration", "Configurações"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -310,7 +314,7 @@ fun SettingsScreen(
             // Section 0: Account & Authentication
             SettingsSectionHeader(
                 icon = Icons.Default.Lock,
-                title = "Account & Authentication"
+                title = t("Account & Authentication", "Conta e Autenticação")
             )
 
             Card(
@@ -344,7 +348,7 @@ fun SettingsScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isSignedInForActiveEngine) "Signed in" else "Not signed in",
+                                text = if (isSignedInForActiveEngine) t("Signed in", "Conectado") else t("Not signed in", "Desconectado"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -354,15 +358,15 @@ fun SettingsScreen(
                                     isOpenCodeActive && openCodeAuthEntries.isNotEmpty() ->
                                         "${openCodeAuthEntries.size} OpenCode provider${if (openCodeAuthEntries.size == 1) "" else "s"} connected"
                                     isOpenCodeActive ->
-                                        "Connect an AI provider to authenticate OpenCode"
+                                        t("Connect an AI provider to authenticate OpenCode", "Conecte um provedor de IA para autenticar o OpenCode")
                                     isCodexActive && !codexAuthPreview.isNullOrBlank() ->
                                         "Codex connected ($codexAuthPreview)"
                                     isCodexActive ->
-                                        "Configure your Codex sign-in or API key in the Engine Hub"
+                                        t("Configure your Codex sign-in or API key in the Engine Hub", "Configure seu login ou chave de API do Codex na Central de Motores")
                                     hasGoogleCredentials ->
-                                        "Google credentials are saved on this device"
+                                        t("Google credentials are saved on this device", "Credenciais do Google salvas neste dispositivo")
                                     else ->
-                                        "Sign in with your Google account to authenticate the CLI"
+                                        t("Sign in with your Google account to authenticate the CLI", "Entre com sua conta Google para autenticar a CLI")
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -384,9 +388,9 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = when {
-                                isOpenCodeActive -> "Manage OpenCode Sign In"
-                                isCodexActive -> "Manage Codex in Engine Hub"
-                                else -> "Sign In / Re-authenticate"
+                                isOpenCodeActive -> t("Manage OpenCode Sign In", "Gerenciar Login do OpenCode")
+                                isCodexActive -> t("Manage Codex in Engine Hub", "Gerenciar Codex na Central")
+                                else -> t("Sign In / Re-authenticate", "Entrar / Reautenticar")
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -395,10 +399,10 @@ fun SettingsScreen(
                 }
             }
 
-            // Appearance & Theme
+            // Language / Idioma
             SettingsSectionHeader(
-                icon = Icons.Default.Palette,
-                title = "Appearance"
+                icon = Icons.Default.Language,
+                title = t("Language / Idioma", "Idioma")
             )
 
             Card(
@@ -411,20 +415,77 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "App Theme",
+                        text = t("App Language", "Idioma do aplicativo"),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Choose between System default, Light, or Dark theme",
+                        text = t(
+                            "Changes menus, buttons, and speech language immediately without restarting.",
+                            "Altera menus, botões e idioma de voz imediatamente sem reiniciar o app."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val languageOptions = listOf(
+                        "system" to t("System", "Sistema"),
+                        "pt-BR" to "Português (BR)",
+                        "en" to "English"
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        languageOptions.forEachIndexed { index, (code, label) ->
+                            SegmentedButton(
+                                selected = appLanguage == code,
+                                onClick = { settingsViewModel.setAppLanguage(code) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = languageOptions.size
+                                ),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Appearance & Theme
+            SettingsSectionHeader(
+                icon = Icons.Default.Palette,
+                title = t("Appearance", "Aparência")
+            )
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = t("App Theme", "Tema do aplicativo"),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = t("Choose between System default, Light, or Dark theme", "Escolha entre o padrão do sistema, claro ou escuro"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     val themeOptions = listOf(
-                        Triple("system", "System", Icons.Default.BrightnessAuto),
-                        Triple("light", "Light", Icons.Default.LightMode),
-                        Triple("dark", "Dark", Icons.Default.DarkMode)
+                        Triple("system", t("System", "Sistema"), Icons.Default.BrightnessAuto),
+                        Triple("light", t("Light", "Claro"), Icons.Default.LightMode),
+                        Triple("dark", t("Dark", "Escuro"), Icons.Default.DarkMode)
                     )
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         themeOptions.forEachIndexed { index, (value, label, icon) ->
@@ -456,13 +517,13 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Text(
-                        text = "Color Palette",
+                        text = t("Color Palette", "Paleta de cores"),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Soft, light-pale Material 3 palettes",
+                        text = t("Soft, light-pale Material 3 palettes", "Paletas suaves do Material 3"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -528,7 +589,7 @@ fun SettingsScreen(
             // Section 1: Permission Modes & Sandbox
             SettingsSectionHeader(
                 icon = Icons.Default.Security,
-                title = "Tool Permission & Sandbox"
+                title = t("Tool Permission & Sandbox", "Permissões e Sandbox")
             )
 
             Card(
@@ -540,7 +601,7 @@ fun SettingsScreen(
                     val modes = listOf(
                         Triple(
                             "auto-approve",
-                            "Auto-approve Tools (Recommended)",
+                            t("Auto-approve Tools (Recommended)", "Aprovar ferramentas automaticamente (Recomendado)"),
                             "Runs all tool calls autonomously without pausing (fastest & best for PDF/code generation; required for headless stream-json mode)"
                         ),
                         Triple(
@@ -621,7 +682,7 @@ fun SettingsScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                     Text(
-                        text = "Execution Mode",
+                        text = t("Execution Mode", "Modo de execução"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -631,22 +692,22 @@ fun SettingsScreen(
                     val executionModes = listOf(
                         Triple(
                             "",
-                            "Default",
+                            t("Default", "Padrão"),
                             "Standard interactive CLI mode; note Chat uses autonomous headless mode"
                         ),
                         Triple(
                             "accept-edits",
-                            "Accept Edits",
+                            t("Accept Edits", "Aceitar edições"),
                             "Automatically approves file edits in interactive sessions"
                         ),
                         Triple(
                             "auto",
-                            "Auto",
+                            t("Auto", "Automático"),
                             "Runs all tool calls autonomously without pausing"
                         ),
                         Triple(
                             "plan",
-                            "Plan",
+                            t("Plan", "Planejar"),
                             "Read-only planning mode; proposes changes before editing"
                         )
                     )
@@ -695,7 +756,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Strict Sandbox Mode (--sandbox)",
+                                text = t("Strict Sandbox Mode (--sandbox)", "Modo Sandbox estrito (--sandbox)"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -729,7 +790,7 @@ fun SettingsScreen(
             // Section: Chat Controls & Developer Shortcuts
             SettingsSectionHeader(
                 icon = Icons.Default.Tune,
-                title = "Chat Controls & Quick Shortcuts"
+                title = t("Chat Controls & Quick Shortcuts", "Controles do Chat e Atalhos")
             )
 
             Card(
@@ -742,7 +803,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Show Logger Button in Chat",
+                                text = t("Show Logger Button in Chat", "Mostrar botão de Log no chat"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -777,7 +838,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Show Terminal Button in Chat",
+                                text = t("Show Terminal Button in Chat", "Mostrar botão do Terminal no chat"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -812,7 +873,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Show Thinking Process",
+                                text = t("Show Thinking Process", "Mostrar processo de raciocínio"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -820,7 +881,7 @@ fun SettingsScreen(
                         },
                         supportingContent = {
                             Text(
-                                text = "Display collapsible AI reasoning blocks in chat responses",
+                                text = t("Display collapsible AI reasoning blocks in chat responses", "Exibir blocos recolhíveis de raciocínio da IA nas respostas"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -852,7 +913,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Queued Messages",
+                            text = t("Queued Messages", "Mensagens na fila"),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -863,8 +924,8 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         val queueOptions = listOf(
-                            "queue" to "Queue",
-                            "send-immediately" to "Send Now"
+                            "queue" to t("Queue", "Enfileirar"),
+                            "send-immediately" to t("Send Now", "Enviar agora")
                         )
                         SingleChoiceSegmentedButtonRow(
                             modifier = Modifier.fillMaxWidth()
@@ -905,7 +966,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Terminal Font Size",
+                                text = t("Terminal Font Size", "Tamanho da fonte do terminal"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -938,7 +999,7 @@ fun SettingsScreen(
             // Section: Voice & Audio
             SettingsSectionHeader(
                 icon = Icons.Default.Mic,
-                title = "Voice & Audio"
+                title = t("Voice & Audio", "Voz e Áudio")
             )
 
             Card(
@@ -950,7 +1011,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Hands-Free Full Duplex",
+                                text = t("Hands-Free Full Duplex", "Viva-voz Full Duplex"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -984,7 +1045,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Auto Read-Aloud Responses",
+                                text = t("Auto Read-Aloud Responses", "Ler respostas em voz alta automaticamente"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1018,7 +1079,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Narrate Tool Steps",
+                                text = t("Narrate Tool Steps", "Narrar etapas das ferramentas"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1061,7 +1122,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "TTS Speech Rate",
+                                text = t("TTS Speech Rate", "Velocidade da fala (TTS)"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1094,7 +1155,7 @@ fun SettingsScreen(
             // Section: Alpine Linux Micro-Environment & Developer Runtime
             SettingsSectionHeader(
                 icon = Icons.Default.Terminal,
-                title = "Alpine Linux & Developer Runtime"
+                title = t("Alpine Linux & Developer Runtime", "Alpine Linux e Ambiente")
             )
 
             Card(
@@ -1241,7 +1302,7 @@ fun SettingsScreen(
                         ListItem(
                             headlineContent = {
                                 Text(
-                                    text = "Route Agent Shell via Alpine",
+                                    text = t("Route Agent Shell via Alpine", "Executar shell do agente via Alpine"),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -1281,7 +1342,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.DeleteForever, contentDescription = "Reset", modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Reset Alpine Environment", style = MaterialTheme.typography.labelMedium)
+                            Text(t("Reset Alpine Environment", "Redefinir ambiente Alpine"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -1290,7 +1351,7 @@ fun SettingsScreen(
             // Section: Background Execution & Battery Optimization
             SettingsSectionHeader(
                 icon = Icons.Default.Bolt,
-                title = "Background Execution & Battery"
+                title = t("Background Execution & Battery", "Segundo plano e Bateria")
             )
 
             Card(
@@ -1316,7 +1377,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isBatteryOptimizationIgnored) "Unrestricted Background Execution" else "Battery Optimization Restricted",
+                                text = if (isBatteryOptimizationIgnored) t("Unrestricted Background Execution", "Execução sem restrições") else t("Battery Optimization Restricted", "Otimização de bateria ativa"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1377,7 +1438,7 @@ fun SettingsScreen(
                         Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isBatteryOptimizationIgnored) "Manage Battery Settings" else "Grant Unrestricted Battery Access",
+                            text = if (isBatteryOptimizationIgnored) t("Manage Battery Settings", "Gerenciar bateria") else t("Grant Unrestricted Battery Access", "Permitir uso irrestrito de bateria"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1388,7 +1449,7 @@ fun SettingsScreen(
             // Section: Antigravity Ecosystem
             SettingsSectionHeader(
                 icon = Icons.Default.Extension,
-                title = "Antigravity Ecosystem"
+                title = t("Antigravity Ecosystem", "Ecossistema Antigravity")
             )
 
             Card(
@@ -1400,7 +1461,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "MCP Servers",
+                                text = t("MCP Servers", "Servidores MCP"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1438,7 +1499,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Plugins & Marketplaces",
+                                text = t("Plugins & Marketplaces", "Plugins e Marketplaces"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1476,7 +1537,7 @@ fun SettingsScreen(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "Skills, Rules & Hooks",
+                                text = t("Skills, Rules & Hooks", "Skills, Regras e Hooks"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1514,7 +1575,7 @@ fun SettingsScreen(
             // Section 3: Engine In-App Updates
             SettingsSectionHeader(
                 icon = Icons.Default.SystemUpdate,
-                title = "Engine Upgrades & Releases"
+                title = t("Engine Upgrades & Releases", "Atualizações do Motor")
             )
 
             Card(
@@ -1701,7 +1762,7 @@ fun SettingsScreen(
                         } else {
                             Icon(Icons.Default.Refresh, contentDescription = "Check for Updates", modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Check for Engine Updates", style = MaterialTheme.typography.labelMedium)
+                            Text(t("Check for Engine Updates", "Verificar atualizações do motor"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -1710,7 +1771,7 @@ fun SettingsScreen(
             // Section 4: Storage Breakdown & Disk Management
             SettingsSectionHeader(
                 icon = Icons.Default.Storage,
-                title = "Storage Breakdown & Maintenance"
+                title = t("Storage Breakdown & Maintenance", "Armazenamento e Manutenção")
             )
 
             Card(
@@ -1729,7 +1790,7 @@ fun SettingsScreen(
                     SystemInfoRow(label = "Workspaces", value = "${storage.workspacesMb} MB")
                     SystemInfoRow(label = "Cache & Temp", value = "${storage.cacheMb} MB")
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    SystemInfoRow(label = "Total Disk Usage", value = "${storage.totalMb} MB")
+                    SystemInfoRow(label = t("Total Disk Usage", "Uso total de disco"), value = "${storage.totalMb} MB")
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
@@ -1747,7 +1808,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.CleaningServices, contentDescription = "Clear Cache", modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Clear Cache", style = MaterialTheme.typography.labelMedium)
+                            Text(t("Clear Cache", "Limpar cache"), style = MaterialTheme.typography.labelMedium)
                         }
 
                         FilledTonalButton(
@@ -1764,7 +1825,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.DeleteForever, contentDescription = "Reset All", modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Reset Data", style = MaterialTheme.typography.labelMedium)
+                            Text(t("Reset Data", "Redefinir dados"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -1773,7 +1834,7 @@ fun SettingsScreen(
             // Section 5: Legal & System Info
             SettingsSectionHeader(
                 icon = Icons.Default.Info,
-                title = "App Info & Compliance"
+                title = t("App Info & Compliance", "Sobre o App e Informações")
             )
 
             Card(
@@ -1785,7 +1846,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SystemInfoRow(label = "Application Version", value = "Android Workspace v${com.androidworkspace.BuildConfig.VERSION_NAME}")
+                    SystemInfoRow(label = t("Application Version", "Versão do aplicativo"), value = "Android Workspace v${com.androidworkspace.BuildConfig.VERSION_NAME}")
                     SystemInfoRow(label = "Dynamic Linker", value = "glibc 2.39-4 (ARM64)")
                     SystemInfoRow(label = "Terminal Emulator", value = "Termux PTY Engine")
                     SystemInfoRow(label = "Linux Environment", value = if (isAlpineInstalled) "Alpine Linux v3.21 (PRoot)" else "Host / Not Installed")
@@ -1801,7 +1862,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Memory, contentDescription = "Diagnostics", modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("System Diagnostics & PTY Layer", style = MaterialTheme.typography.labelMedium)
+                        Text(t("System Diagnostics & PTY Layer", "Diagnóstico do sistema e PTY"), style = MaterialTheme.typography.labelMedium)
                     }
 
                     FilledTonalButton(
@@ -1813,7 +1874,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Description, contentDescription = "Licenses", modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open Source", style = MaterialTheme.typography.labelMedium)
+                        Text(t("Open Source", "Licenças Open Source"), style = MaterialTheme.typography.labelMedium)
                     }
 
                     OutlinedButton(
@@ -1825,7 +1886,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("About Android Workspace", style = MaterialTheme.typography.labelMedium)
+                        Text(t("About Android Workspace", "Sobre o Android WorkSpace"), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -1862,7 +1923,7 @@ fun SettingsScreen(
     if (showClearCacheConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showClearCacheConfirmDialog = false },
-            title = { Text("Clear Brain & Cache?") },
+            title = { Text(t("Clear Brain & Cache?", "Limpar histórico e cache?")) },
             text = { Text("This will permanently delete all conversation transcripts, brain state, and temporary cache files. Workspaces and credentials will remain intact.") },
             confirmButton = {
                 Button(
@@ -1880,12 +1941,12 @@ fun SettingsScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Clear Cache")
+                    Text(t("Clear Cache", "Limpar cache"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearCacheConfirmDialog = false }) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -1894,7 +1955,7 @@ fun SettingsScreen(
     if (showResetConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showResetConfirmDialog = false },
-            title = { Text("Reset All Application Data?") },
+            title = { Text(t("Reset All Application Data?", "Redefinir todos os dados?")) },
             text = { Text("This will delete all local workspaces, session histories, credentials, and downloaded updates. Bundled engine remains intact.") },
             confirmButton = {
                 Button(
@@ -1912,12 +1973,12 @@ fun SettingsScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Confirm Reset")
+                    Text(t("Confirm Reset", "Confirmar redefinição"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showResetConfirmDialog = false }) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -1926,7 +1987,7 @@ fun SettingsScreen(
     if (showAlpineResetDialog) {
         AlertDialog(
             onDismissRequest = { showAlpineResetDialog = false },
-            title = { Text("Reset Alpine Linux Environment?") },
+            title = { Text(t("Reset Alpine Linux Environment?", "Redefinir Alpine Linux?")) },
             text = { Text("This will delete the Alpine Linux rootfs and any packages or files installed inside it. You can reinstall it anytime from Settings.") },
             confirmButton = {
                 Button(
@@ -1943,12 +2004,12 @@ fun SettingsScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Delete & Reset")
+                    Text(t("Delete & Reset", "Apagar e redefinir"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAlpineResetDialog = false }) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )

@@ -1,5 +1,7 @@
 package com.androidworkspace.ui.chat
 
+import com.androidworkspace.ui.i18n.t
+import com.androidworkspace.ui.i18n.AppLocalization
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -210,7 +212,7 @@ fun ModelPickerSheet(
                                 size = 24.dp
                             )
                             Text(
-                                text = "Select Model",
+                                text = t("Select Model", "Selecionar Modelo"),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -264,7 +266,7 @@ fun ModelPickerSheet(
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Refresh models and quota"
+                                    contentDescription = t("Refresh models and quota", "Atualizar modelos e cota")
                                 )
                             }
                         }
@@ -292,7 +294,7 @@ fun ModelPickerSheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Response streaming: model changes apply after this turn finishes.",
+                                text = t("Response streaming: model changes apply after this turn finishes.", "Resposta em andamento: a troca vale no próximo turno."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
@@ -481,6 +483,7 @@ fun ModelPickerSheet(
                                 shape = RoundedCornerShape(14.dp),
                                 trailingIcon = if (draftModel.isNotEmpty()) {
                                     {
+                                        val clearProviderDesc = t("Clear provider and model", "Limpar provedor e modelo")
                                         IconButton(
                                             onClick = {
                                                 draftModel = ""
@@ -490,7 +493,7 @@ fun ModelPickerSheet(
                                             modifier = Modifier
                                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                 .semantics {
-                                                    contentDescription = "Clear provider and model"
+                                                    contentDescription = clearProviderDesc
                                                 }
                                         ) {
                                             Icon(
@@ -563,7 +566,7 @@ fun ModelPickerSheet(
                                 } else {
                                     Icon(
                                         imageVector = Icons.Default.Refresh,
-                                        contentDescription = "Refresh OpenCode models"
+                                        contentDescription = t("Refresh OpenCode models", "Atualizar modelos do OpenCode")
                                     )
                                 }
                             }
@@ -600,7 +603,7 @@ fun ModelPickerSheet(
                         ) {
                             LoadingMorphIndicator(size = 22.dp, contentDescription = null)
                             Text(
-                                text = "Loading OpenCode models...",
+                                text = t("Loading OpenCode models...", "Carregando modelos do OpenCode..."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -609,7 +612,7 @@ fun ModelPickerSheet(
                 } else if (displayedOpenCodeModels.isEmpty()) {
                     item(key = "opencode_models_empty") {
                         Text(
-                            text = "No models loaded yet. Tap refresh to fetch live OpenCode models.",
+                            text = t("No models loaded yet. Tap refresh to fetch live OpenCode models.", "Nenhum modelo carregado. Toque em atualizar."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 8.dp)
@@ -663,7 +666,7 @@ fun ModelPickerSheet(
                                                 color = MaterialTheme.colorScheme.secondaryContainer
                                             ) {
                                                 Text(
-                                                    text = "FREE",
+                                                    text = t("FREE", "GRÁTIS"),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -749,7 +752,7 @@ fun ModelPickerSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "AVAILABLE MODELS",
+                            text = t("AVAILABLE MODELS", "MODELOS DISPONÍVEIS"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -793,7 +796,7 @@ fun ModelPickerSheet(
                                         strokeWidth = 2.5.dp
                                     )
                                     Text(
-                                        text = "Fetching available models...",
+                                        text = t("Fetching available models...", "Buscando modelos disponíveis..."),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
@@ -806,14 +809,14 @@ fun ModelPickerSheet(
                                         modifier = Modifier.size(24.dp)
                                     )
                                     Text(
-                                        text = "No models available",
+                                        text = t("No models available", "Nenhum modelo disponível"),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
-                                        text = "Refresh to fetch available models and quota balance.",
+                                        text = t("Refresh to fetch available models and quota balance.", "Atualize para buscar modelos e saldo de cota."),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
@@ -831,7 +834,7 @@ fun ModelPickerSheet(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Refresh Models",
+                                            text = t("Refresh Models", "Atualizar modelos"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -863,7 +866,7 @@ fun ModelPickerSheet(
                 item(key = "effort_header") {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "REASONING EFFORT",
+                        text = t("REASONING EFFORT", "ESFORÇO DE RACIOCÍNIO"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -874,7 +877,7 @@ fun ModelPickerSheet(
                 item(key = "effort_buttons") {
                     if (visibleEffortOptions.isEmpty()) {
                         Text(
-                            text = "Reasoning effort is fixed for this model.",
+                            text = t("Reasoning effort is fixed for this model.", "O esforço de raciocínio é fixo neste modelo."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 4.dp)
@@ -913,7 +916,7 @@ fun ModelPickerSheet(
                 item(key = "execution_mode_header") {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "EXECUTION MODE",
+                        text = t("EXECUTION MODE", "MODO DE EXECUÇÃO"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -958,7 +961,7 @@ fun ModelPickerSheet(
                 if (unavailableModels.isNotEmpty()) {
                     item(key = "unavail_header") {
                         Text(
-                            text = "UNAVAILABLE",
+                            text = t("UNAVAILABLE", "INDISPONÍVEL"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1024,7 +1027,7 @@ internal fun SlideableUsageSection(quotaInfo: QuotaInfo) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "USAGE & QUOTA",
+                text = t("USAGE & QUOTA", "USO E COTA"),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -1252,7 +1255,7 @@ private fun ModelOptionRow(
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = "Active",
+                            text = t("Active", "Ativo"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,

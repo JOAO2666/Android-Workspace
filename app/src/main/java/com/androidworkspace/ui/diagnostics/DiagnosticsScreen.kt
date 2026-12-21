@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.diagnostics
 
+import com.androidworkspace.ui.i18n.t
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -147,7 +148,7 @@ fun DiagnosticsScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to Settings"
+                                contentDescription = t("Back to Settings", "Voltar às Configurações")
                             )
                         }
                     }
@@ -155,13 +156,13 @@ fun DiagnosticsScreen(
                 title = {
                     Column {
                         Text(
-                            text = "System Diagnostics",
+                            text = t("System Diagnostics", "Diagnóstico do Sistema"),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "System, Hardware Compatibility & PTY Layer",
+                            text = t("System, Hardware Compatibility & PTY Layer", "Sistema, compatibilidade e camada PTY"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -173,7 +174,7 @@ fun DiagnosticsScreen(
                     IconButton(onClick = { viewModel.refreshDiagnostics() }) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh Diagnostics"
+                            contentDescription = t("Refresh Diagnostics", "Atualizar diagnóstico")
                         )
                     }
                 },
@@ -329,7 +330,7 @@ fun DiagnosticsCard(diagnostics: DiagnosticsInfo) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "System Diagnostics",
+                    text = t("System Diagnostics", "Diagnóstico do Sistema"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
@@ -563,7 +564,7 @@ fun PtySessionCard(
                     ) {
                         Icon(imageVector = Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Kill")
+                        Text(t("Kill", "Encerrar"))
                     }
                 }
             }
@@ -621,7 +622,7 @@ fun PtySessionCard(
                         shape = CircleShape,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Send")
+                        Text(t("Send", "Enviar"))
                     }
                 }
             }
@@ -677,7 +678,7 @@ fun PtySessionCard(
                             IconButton(onClick = { onCopy(uiState.ptyOutput) }) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Copy Terminal",
+                                    contentDescription = t("Copy Terminal", "Copiar saída"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )

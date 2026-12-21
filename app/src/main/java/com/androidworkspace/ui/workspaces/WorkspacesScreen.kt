@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.workspaces
 
+import com.androidworkspace.ui.i18n.t
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -324,7 +325,7 @@ fun WorkspacesScreen(
                         IconButton(onClick = onOpenDrawer) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
-                                contentDescription = "Open navigation menu"
+                                contentDescription = t("Open navigation menu", "Abrir menu")
                             )
                         }
                     }
@@ -332,7 +333,7 @@ fun WorkspacesScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Workspaces & History",
+                            text = t("Workspaces & History", "Projetos e Histórico"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -366,7 +367,7 @@ fun WorkspacesScreen(
                     IconButton(onClick = { workspacesViewModel.refresh() }) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh"
+                            contentDescription = t("Refresh", "Atualizar")
                         )
                     }
                 },
@@ -468,7 +469,7 @@ fun WorkspacesScreen(
             // Workspaces Management Section
             item {
                 Text(
-                    text = "Project Workspaces",
+                    text = t("Project Workspaces", "Projetos"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -535,7 +536,7 @@ fun WorkspacesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Recent Sessions",
+                        text = t("Recent Sessions", "Sessões recentes"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -567,14 +568,14 @@ fun WorkspacesScreen(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "No recent sessions",
+                                text = t("No recent sessions", "Nenhuma sessão recente"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Start chatting to build your workspace history.",
+                                text = t("Start chatting to build your workspace history.", "Inicie um chat para criar seu histórico."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -880,7 +881,7 @@ fun WorkspacesScreen(
                     },
                     enabled = !isRenamingEntry && renameInput.isNotBlank() && renameInput.trim() != targetItem.name
                 ) {
-                    Text("Rename")
+                    Text(t("Rename", "Renomear"))
                 }
             },
             dismissButton = {
@@ -892,7 +893,7 @@ fun WorkspacesScreen(
                         renameError = null
                     }
                 ) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -930,12 +931,12 @@ fun WorkspacesScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Delete")
+                    Text(t("Delete", "Excluir"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { entryToDeletePath = null }) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -956,7 +957,7 @@ fun WorkspacesScreen(
             text = {
                 Column {
                     Text(
-                        text = "Enter a name for the new sandboxed project workspace:",
+                        text = t("Enter a name for the new sandboxed project workspace:", "Digite o nome do novo projeto interno:"),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -1012,7 +1013,7 @@ fun WorkspacesScreen(
                     },
                     enabled = !isCreatingFolder && newFolderName.isNotBlank()
                 ) {
-                    Text("Create")
+                    Text(t("Create", "Criar"))
                 }
             },
             dismissButton = {
@@ -1024,7 +1025,7 @@ fun WorkspacesScreen(
                         showNewFolderDialog = false
                     }
                 ) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -1046,7 +1047,7 @@ fun WorkspacesScreen(
             text = {
                 Column {
                     Text(
-                        text = "Enter file name (e.g. main.py, script.sh, index.html):",
+                        text = t("Enter file name (e.g. main.py, script.sh, index.html):", "Digite o nome do arquivo (ex.: main.py, index.html):"),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -1094,7 +1095,7 @@ fun WorkspacesScreen(
                     },
                     enabled = !isCreatingFile && newFileName.isNotBlank()
                 ) {
-                    Text("Create")
+                    Text(t("Create", "Criar"))
                 }
             },
             dismissButton = {
@@ -1107,7 +1108,7 @@ fun WorkspacesScreen(
                         showNewFileDialog = false
                     }
                 ) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -1129,7 +1130,7 @@ fun WorkspacesScreen(
             text = {
                 Column {
                     Text(
-                        text = "Enter directory name:",
+                        text = t("Enter directory name:", "Digite o nome da pasta:"),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -1182,7 +1183,7 @@ fun WorkspacesScreen(
                     },
                     enabled = !isCreatingDir && newDirName.isNotBlank()
                 ) {
-                    Text("Create")
+                    Text(t("Create", "Criar"))
                 }
             },
             dismissButton = {
@@ -1195,7 +1196,7 @@ fun WorkspacesScreen(
                         showCreateDirDialog = false
                     }
                 ) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -1240,7 +1241,7 @@ fun WorkspacesScreen(
             },
             dismissButton = {
                 TextButton(onClick = { workspaceToDeleteId = null }) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -1268,12 +1269,12 @@ fun WorkspacesScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Delete")
+                    Text(t("Delete", "Excluir"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { conversationToDeleteId = null }) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -2584,7 +2585,7 @@ private fun WorkspaceBrowserEntryRow(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Rename") },
+                            text = { Text(t("Rename", "Renomear")) },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -2617,7 +2618,7 @@ private fun WorkspaceBrowserEntryRow(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Rename") },
+                            text = { Text(t("Rename", "Renomear")) },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false

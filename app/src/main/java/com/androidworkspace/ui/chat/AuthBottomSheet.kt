@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.chat
 
+import com.androidworkspace.ui.i18n.t
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
@@ -186,7 +187,7 @@ fun AuthBottomSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Antigravity Engine needs authorization to proceed",
+                        text = t("Antigravity Engine needs authorization to proceed", "O motor Antigravity precisa de autorização"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -219,7 +220,7 @@ fun AuthBottomSheet(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Authorize in Google Browser",
+                            text = t("Authorize in Google Browser", "Autorizar no navegador Google"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -229,7 +230,7 @@ fun AuthBottomSheet(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Tap below to sign in with your Google account. After granting permission, copy the verification code.",
+                        text = t("Tap below to sign in with your Google account. After granting permission, copy the verification code.", "Toque abaixo para entrar com sua conta Google e copie o código de verificação."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -253,7 +254,7 @@ fun AuthBottomSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Open Sign-In in Browser",
+                            text = t("Open Sign-In in Browser", "Abrir login no navegador"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -287,7 +288,7 @@ fun AuthBottomSheet(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Paste Authorization Code",
+                            text = t("Paste Authorization Code", "Colar código de autorização"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -330,7 +331,7 @@ fun AuthBottomSheet(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ContentPaste,
-                                        contentDescription = "Paste from clipboard",
+                                        contentDescription = t("Paste from clipboard", "Colar da área de transferência"),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -387,7 +388,7 @@ fun AuthBottomSheet(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Regenerate Link",
+                                            text = t("Regenerate Link", "Gerar novo link"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -420,13 +421,13 @@ fun AuthBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Verifying...",
+                                text = t("Verifying...", "Verificando..."),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
                             )
                         } else {
                             Text(
-                                text = "Complete Sign-In",
+                                text = t("Complete Sign-In", "Concluir login"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
                             )
@@ -482,7 +483,7 @@ fun AuthBottomSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.Default.ContentCopy,
-                    contentDescription = "Copy auth URL",
+                    contentDescription = t("Copy auth URL", "Copiar URL de login"),
                     modifier = Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )

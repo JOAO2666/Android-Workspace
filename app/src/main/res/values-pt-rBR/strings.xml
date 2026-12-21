@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Android WorkSpace</string>
+    <string name="widget_gemini_name">Cota Gemini e Tokens Diários</string>
+    <string name="widget_gemini_desc">Cota 5h/Semanal Gemini &amp; Hydrogen e consumo diário de tokens (2x2, 3x2, 4x2)</string>
+    <string name="widget_claude_name">Cota Claude / GPT e Tokens Diários</string>
+    <string name="widget_claude_desc">Cota 5h/Semanal Claude &amp; GPT e consumo diário de tokens (2x2, 3x2, 4x2)</string>
+    <string name="widget_todo_name">Lista de Tarefas</string>
+    <string name="widget_todo_desc">Visão rápida de tarefas ativas, fixadas e de alta prioridade</string>
+</resources>

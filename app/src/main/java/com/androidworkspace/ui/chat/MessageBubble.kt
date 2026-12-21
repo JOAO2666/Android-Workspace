@@ -114,6 +114,10 @@ import com.androidworkspace.ui.theme.LocalIsDarkTheme
 import com.androidworkspace.ui.theme.LocalReducedMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import com.androidworkspace.ui.i18n.AppLocalization
+import com.androidworkspace.ui.i18n.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -192,7 +196,7 @@ fun MessageBubble(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Voice Note • $durationText",
+                                        text = "${t("Voice Note", "Áudio")} • $durationText",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -202,11 +206,26 @@ fun MessageBubble(
                         }
 
                         // Render image attachment thumbnails/chips outside SelectionContainer so taps work directly
-                        parsed.images.forEach { attachment ->
+                        if (parsed.images.size == 1) {
                             UserImageAttachmentCard(
-                                attachment = attachment,
+                                attachment = parsed.images.first(),
                                 maxBubbleWidth = maxBubbleWidth
                             )
+                        } else if (parsed.images.size > 1) {
+                            Text(
+                                text = t("${parsed.images.size} photos", "${parsed.images.size} fotos"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(parsed.images, key = { it.rawPath }) { attachment ->
+                                    UserImageThumbTile(attachment = attachment)
+                                }
+                            }
                         }
 
                         if (parsed.cleanText.isNotBlank()) {
@@ -1288,7 +1307,7 @@ private fun UserImageAttachmentCard(
                             if (FileOpener.isPathAllowed(context, file, activeWorkspace) && file.exists()) {
                                 FileOpener.openFile(context, file, activeWorkspace)
                             } else {
-                                Toast.makeText(context, "Image is no longer available", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppLocalization.tr(context, "Image is no longer available", "A foto não está mais disponível"), Toast.LENGTH_SHORT).show()
                             }
                         }
                         .semantics(mergeDescendants = true) {
@@ -1408,4 +1427,76 @@ private fun calculateInSampleSize(
         inSampleSize *= 2
     }
     return inSampleSize
+}
+
+@Composable
+private fun UserImageThumbTile(attachment: UserImageAttachment) {
+    val context = LocalContext.current
+    val file = remember(attachment.rawPath) {
+        File(attachment.rawPath.removePrefix("file://").trim())
+    }
+    val density = LocalDensity.current
+    val tilePx = remember(density) {
+        with(density) { 88.dp.roundToPx().coerceAtLeast(128) }
+    }
+    val previewState by produceState<AttachmentBitmapState>(
+        initialValue = AttachmentBitmapState.Loading,
+        key1 = file.absolutePath,
+        key2 = tilePx
+    ) {
+        value = withContext(Dispatchers.IO) {
+            decodeSampledAttachmentBitmap(
+                context = context,
+                file = file,
+                reqWidth = tilePx,
+                reqHeight = tilePx
+            )
+        }
+    }
+    val isClickable = previewState !is AttachmentBitmapState.MissingOrBlocked
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        modifier = Modifier
+            .size(88.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(
+                if (isClickable) {
+                    Modifier.clickable {
+                        val activeWorkspace = AppSettings.getInstance(context).activeWorkspace.value
+                        if (FileOpener.isPathAllowed(context, file, activeWorkspace) && file.exists()) {
+                            FileOpener.openFile(context, file, activeWorkspace)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                AppLocalization.tr(context, "Image is no longer available", "A foto não está mais disponível"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                } else Modifier
+            )
+    ) {
+        when (val state = previewState) {
+            is AttachmentBitmapState.Ready -> {
+                Image(
+                    bitmap = state.bitmap,
+                    contentDescription = attachment.displayLabel,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(88.dp)
+                )
+            }
+            is AttachmentBitmapState.Loading,
+            is AttachmentBitmapState.MissingOrBlocked -> {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(88.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Image,
+                        contentDescription = attachment.displayLabel,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+    }
 }

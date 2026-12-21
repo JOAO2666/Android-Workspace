@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.setup
 
+import com.androidworkspace.ui.i18n.t
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
@@ -475,14 +476,14 @@ private fun AlpineSetupCard(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Micro Linux Environment",
+                        text = t("Micro Linux Environment", "Ambiente Micro Linux"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Download the lightweight rootless Alpine Linux runtime (~3.8 MB) inside an isolated PRoot sandbox. Required for Codex, OpenCode, and local terminal tools.",
+                        text = t("Download the lightweight rootless Alpine Linux runtime (~3.8 MB) inside an isolated PRoot sandbox. Required for Codex, OpenCode, and local terminal tools.", "Baixe o ambiente leve Alpine Linux (~3,8 MB) dentro do sandbox PRoot. Necessário para Codex, OpenCode e terminal local."),
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -508,7 +509,7 @@ private fun AlpineSetupCard(
                     ) {
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Download Micro Linux Env", fontWeight = FontWeight.SemiBold)
+                        Text(t("Download Micro Linux Env", "Baixar Micro Linux"), fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -521,7 +522,7 @@ private fun AlpineSetupCard(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Downloading Micro Linux Env",
+                        text = t("Downloading Micro Linux Env", "Baixando Micro Linux"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -563,7 +564,7 @@ private fun AlpineSetupCard(
                     LoadingMorphIndicator(size = 44.dp, contentDescription = "Extracting")
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Verifying & Extracting",
+                        text = t("Verifying & Extracting", "Verificando e extraindo"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -604,14 +605,14 @@ private fun AlpineSetupCard(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Micro Linux Ready",
+                        text = t("Micro Linux Ready", "Micro Linux pronto"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Rootless Alpine Linux runtime is installed and verified.",
+                        text = t("Rootless Alpine Linux runtime is installed and verified.", "Alpine Linux instalado e verificado."),
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -624,7 +625,7 @@ private fun AlpineSetupCard(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Continue to Step 2: Choose Engine", fontWeight = FontWeight.SemiBold)
+                        Text(t("Continue to Step 2: Choose Engine", "Continuar: Escolher Motor"), fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -637,7 +638,7 @@ private fun AlpineSetupCard(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Installation Failed",
+                        text = t("Installation Failed", "Falha na instalação"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.error
@@ -659,7 +660,7 @@ private fun AlpineSetupCard(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Retry Download", fontWeight = FontWeight.SemiBold)
+                        Text(t("Retry Download", "Tentar novamente"), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -734,12 +735,12 @@ private fun EngineSelectionCard(
                         onInstallEngine(EngineType.OPENCODE)
                     }
                 ) {
-                    Text("Accept & Download")
+                    Text(t("Accept & Download", "Aceitar e baixar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showOpenCodePrivacyDialog = false }) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -759,13 +760,13 @@ private fun EngineSelectionCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Choose Your AI Engine",
+                text = t("Choose Your AI Engine", "Escolha seu Motor de IA"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Pick the coding agent you want to download first. You can install or switch between engines anytime in Engine Hub.",
+                text = t("Pick the coding agent you want to download first. You can install or switch between engines anytime in Engine Hub.", "Escolha qual agente instalar primeiro. Você pode trocar ou adicionar outros depois."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -924,7 +925,7 @@ private fun EngineSelectionCard(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Back to Micro Linux Setup")
+                    Text(t("Back to Micro Linux Setup", "Voltar ao Micro Linux"))
                 }
             }
         }
@@ -1145,7 +1146,7 @@ private fun CodexSetupAuthCard(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Sign In to Codex",
+                text = t("Sign In to Codex", "Entrar no Codex"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -1174,7 +1175,7 @@ private fun CodexSetupAuthCard(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Codex Connected",
+                                text = t("Codex Connected", "Codex conectado"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = onSemanticSuccessContainerColor(isDark)
@@ -1187,7 +1188,7 @@ private fun CodexSetupAuthCard(
                             )
                         }
                         TextButton(onClick = { onClearAuth {} }) {
-                            Text("Clear")
+                            Text(t("Clear", "Limpar"))
                         }
                     }
                 }

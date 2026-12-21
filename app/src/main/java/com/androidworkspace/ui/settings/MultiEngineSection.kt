@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.settings
 
+import com.androidworkspace.ui.i18n.t
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -282,7 +283,7 @@ fun MultiEngineSection(
                     },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Install OpenCode")
+                    Text(t("Install OpenCode", "Instalar OpenCode"))
                 }
             },
             dismissButton = {
@@ -290,7 +291,7 @@ fun MultiEngineSection(
                     onClick = { showOpenCodePrivacyDialog = false },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -315,7 +316,7 @@ fun MultiEngineSection(
                     ),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Remove")
+                    Text(t("Remove", "Remover"))
                 }
             },
             dismissButton = {
@@ -323,7 +324,7 @@ fun MultiEngineSection(
                     onClick = { showRemoveConfirmDialog = false },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         )
@@ -359,7 +360,7 @@ private fun ActiveEngineSelectorCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "ACTIVE ENGINE",
+                text = t("ACTIVE ENGINE", "MOTOR ATIVO"),
                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -445,7 +446,7 @@ private fun ActiveEngineSelectorCard(
                                 onClick = onInstallAgya,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("Install")
+                                Text(t("Install", "Instalar"))
                             }
                         } else if (!isOpenCodeReady && (openCodeInstallState is OpenCodeInstallState.NotInstalled ||
                             openCodeInstallState is OpenCodeInstallState.Error) &&
@@ -455,7 +456,7 @@ private fun ActiveEngineSelectorCard(
                                 onClick = onInstallOpenCode,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("Install")
+                                Text(t("Install", "Instalar"))
                             }
                         } else if (!isCodexReady && (codexInstallState is CodexInstallState.NotInstalled ||
                             codexInstallState is CodexInstallState.Error) &&
@@ -465,7 +466,7 @@ private fun ActiveEngineSelectorCard(
                                 onClick = onInstallCodex,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("Install")
+                                Text(t("Install", "Instalar"))
                             }
                         }
                     }
@@ -526,7 +527,7 @@ private fun AgyaEngineCard(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "Active",
+                                    text = t("Active", "Ativo"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -566,7 +567,7 @@ private fun AgyaEngineCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Ready",
+                                text = t("Ready", "Pronto"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = onSuccessBg
@@ -755,7 +756,7 @@ private fun OpenCodeRuntimeCard(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "Active",
+                                    text = t("Active", "Ativo"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -794,7 +795,7 @@ private fun OpenCodeRuntimeCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Install OpenCode",
+                                text = t("Install OpenCode", "Instalar OpenCode"),
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -813,7 +814,7 @@ private fun OpenCodeRuntimeCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Install OpenCode",
+                                text = t("Install OpenCode", "Instalar OpenCode"),
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -960,7 +961,7 @@ private fun OpenCodeRuntimeCard(
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
-                                    text = "Ready",
+                                    text = t("Ready", "Pronto"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = onSuccessBg
@@ -1097,7 +1098,7 @@ private fun OpenCodeRuntimeCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Launch OpenCode",
+                                text = t("Launch OpenCode", "Abrir OpenCode"),
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -1152,7 +1153,7 @@ private fun OpenCodeRuntimeCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Remove OpenCode",
+                            text = t("Remove OpenCode", "Remover OpenCode"),
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
@@ -1201,7 +1202,7 @@ private fun OpenCodeRuntimeCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Retry install",
+                                text = t("Retry install", "Tentar novamente"),
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -1220,7 +1221,7 @@ private fun OpenCodeRuntimeCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Retry install",
+                                text = t("Retry install", "Tentar novamente"),
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -1299,7 +1300,7 @@ private fun SimpleCliRuntimeCard(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "Active",
+                                    text = t("Active", "Ativo"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1607,7 +1608,7 @@ private fun CliTokenAuthDialog(
                     }
                 }
             ) {
-                Text("Save")
+                Text(t("Save", "Salvar"))
             }
         },
         dismissButton = {
@@ -1623,11 +1624,11 @@ private fun CliTokenAuthDialog(
                             }
                         }
                     ) {
-                        Text("Sign Out", color = MaterialTheme.colorScheme.error)
+                        Text(t("Sign Out", "Sair"), color = MaterialTheme.colorScheme.error)
                     }
                 }
                 TextButton(enabled = !isBusy, onClick = onDismiss) {
-                    Text("Cancel")
+                    Text(t("Cancel", "Cancelar"))
                 }
             }
         }

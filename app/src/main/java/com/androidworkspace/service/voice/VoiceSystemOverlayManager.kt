@@ -616,6 +616,26 @@ class VoiceSystemOverlayManager(context: Context) {
         }
     }
 
+    private fun getPointerRawX(event: MotionEvent, pointerIndex: Int): Float {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            event.getRawX(pointerIndex)
+        } else if (pointerIndex == 0) {
+            event.rawX
+        } else {
+            event.rawX + (event.getX(pointerIndex) - event.getX(0))
+        }
+    }
+
+    private fun getPointerRawY(event: MotionEvent, pointerIndex: Int): Float {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            event.getRawY(pointerIndex)
+        } else if (pointerIndex == 0) {
+            event.rawY
+        } else {
+            event.rawY + (event.getY(pointerIndex) - event.getY(0))
+        }
+    }
+
     private fun handlePillTouch(view: View, event: MotionEvent): Boolean {
         val root = rootContainer ?: return false
         val params = layoutParams ?: return false
@@ -625,8 +645,8 @@ class VoiceSystemOverlayManager(context: Context) {
                 snapAnimator?.cancel()
                 snapAnimator = null
                 activePointerId = event.getPointerId(0)
-                downRawX = event.getRawX(0)
-                downRawY = event.getRawY(0)
+                downRawX = getPointerRawX(event, 0)
+                downRawY = getPointerRawY(event, 0)
                 initialWindowX = params.x
                 initialWindowY = params.y
                 isDragging = false
@@ -641,8 +661,8 @@ class VoiceSystemOverlayManager(context: Context) {
                 if (activePointerId == MotionEvent.INVALID_POINTER_ID) return false
                 val pointerIndex = event.findPointerIndex(activePointerId)
                 if (pointerIndex < 0) return false
-                val dx = event.getRawX(pointerIndex) - downRawX
-                val dy = event.getRawY(pointerIndex) - downRawY
+                val dx = getPointerRawX(event, pointerIndex) - downRawX
+                val dy = getPointerRawY(event, pointerIndex) - downRawY
                 if (!isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                     isDragging = true
                     view.isPressed = false
@@ -666,8 +686,8 @@ class VoiceSystemOverlayManager(context: Context) {
                     val newIndex = if (liftedIndex == 0) 1 else 0
                     if (newIndex < event.pointerCount) {
                         activePointerId = event.getPointerId(newIndex)
-                        downRawX = event.getRawX(newIndex)
-                        downRawY = event.getRawY(newIndex)
+                        downRawX = getPointerRawX(event, newIndex)
+                        downRawY = getPointerRawY(event, newIndex)
                         initialWindowX = params.x
                         initialWindowY = params.y
                     } else {

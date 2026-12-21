@@ -138,6 +138,10 @@ import com.androidworkspace.ui.workspaces.WorkspacesViewModel
 import com.androidworkspace.ui.theme.AgyConsoleTheme
 import com.androidworkspace.ui.theme.AgyMotion
 import com.androidworkspace.ui.theme.AppThemePalette
+import androidx.compose.runtime.CompositionLocalProvider
+import com.androidworkspace.ui.i18n.AppLocalization
+import com.androidworkspace.ui.i18n.LocalAppLanguage
+import com.androidworkspace.ui.i18n.t
 import com.androidworkspace.ui.theme.LocalReducedMotion
 import com.androidworkspace.ui.todo.TodoAiParsers
 import com.androidworkspace.ui.todo.TodoCategory
@@ -154,6 +158,15 @@ enum class AppTab(val title: String, val icon: ImageVector) {
     TERMINAL("Terminal", Icons.Default.Terminal),
     WORKSPACES("Workspaces", Icons.Default.FolderOpen),
     SETTINGS("Settings", Icons.Default.Tune)
+}
+
+@Composable
+fun AppTab.localizedTitle(): String = when (this) {
+    AppTab.CHAT -> t("Chat", "Chat")
+    AppTab.TODO -> t("To-Do List", "Tarefas")
+    AppTab.TERMINAL -> t("Terminal", "Terminal")
+    AppTab.WORKSPACES -> t("Workspaces", "Projetos")
+    AppTab.SETTINGS -> t("Settings", "Configurações")
 }
 
 class MainActivity : ComponentActivity() {
@@ -208,23 +221,33 @@ class MainActivity : ComponentActivity() {
             val appSettings = remember { AppSettings.getInstance(this) }
             val themeMode by appSettings.themeMode.collectAsState()
             val themePaletteId by appSettings.themePalette.collectAsState()
+            val appLanguageCode by appSettings.appLanguage.collectAsState()
+            val config = LocalConfiguration.current
+            val systemLocale = remember(config) {
+                config.locales.get(0) ?: java.util.Locale.getDefault()
+            }
+            val resolvedAppLanguage = remember(appLanguageCode, systemLocale) {
+                AppLocalization.resolve(appLanguageCode, systemLocale)
+            }
             val darkTheme = when (themeMode) {
                 "light" -> false
                 "dark" -> true
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
-            AgyConsoleTheme(
-                darkTheme = darkTheme,
-                themePalette = AppThemePalette.fromId(themePaletteId)
-            ) {
-                AppRoot(
-                    chatViewModel = chatViewModel,
-                    terminalViewModel = terminalViewModel,
-                    workspacesViewModel = workspacesViewModel,
-                    settingsViewModel = settingsViewModel,
-                    setupViewModel = setupViewModel,
-                    todoViewModel = todoViewModel
-                )
+            CompositionLocalProvider(LocalAppLanguage provides resolvedAppLanguage) {
+                AgyConsoleTheme(
+                    darkTheme = darkTheme,
+                    themePalette = AppThemePalette.fromId(themePaletteId)
+                ) {
+                    AppRoot(
+                        chatViewModel = chatViewModel,
+                        terminalViewModel = terminalViewModel,
+                        workspacesViewModel = workspacesViewModel,
+                        settingsViewModel = settingsViewModel,
+                        setupViewModel = setupViewModel,
+                        todoViewModel = todoViewModel
+                    )
+                }
             }
         }
     }
@@ -474,7 +497,7 @@ fun MainAppScaffold(
                     awaitingOpenCodeBrowserSignIn = false
                     settingsViewModel.selectEngine(com.androidworkspace.service.EngineType.OPENCODE)
                     settingsViewModel.refreshOpenCodeStatus()
-                    chatViewModel.showEngineSwitchPill("Switched to OpenCode")
+                    chatViewModel.showEngineSwitchPill(AppLocalization.tr(activityContext, "Switched to OpenCode", "Alterado para OpenCode"))
                     showEngineHub = false
                     selectedTabIndex = AppTab.CHAT.ordinal
                 }
@@ -495,7 +518,7 @@ fun MainAppScaffold(
                     awaitingCodexBrowserSignIn = false
                     settingsViewModel.selectEngine(com.androidworkspace.service.EngineType.CODEX)
                     settingsViewModel.refreshOpenCodeStatus()
-                    chatViewModel.showEngineSwitchPill("Switched to Codex")
+                    chatViewModel.showEngineSwitchPill(AppLocalization.tr(activityContext, "Switched to Codex", "Alterado para Codex"))
                     showEngineHub = false
                     selectedTabIndex = AppTab.CHAT.ordinal
                 }
@@ -662,7 +685,7 @@ fun MainAppScaffold(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "New chat"
+                            contentDescription = t("New chat", "Novo chat")
                         )
                     }
                 }
@@ -691,7 +714,7 @@ fun MainAppScaffold(
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = {
                                 Text(
-                                    text = tab.title,
+                                    text = tab.localizedTitle(),
                                     maxLines = 2,
                                     textAlign = TextAlign.Center,
                                     overflow = TextOverflow.Ellipsis
@@ -706,7 +729,7 @@ fun MainAppScaffold(
                     icon = { Icon(Icons.Default.Info, contentDescription = null) },
                     label = {
                         Text(
-                            text = "About",
+                            text = t("About", "Sobre"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1007,7 +1030,7 @@ private fun ColumnScope.DrawerContentBody(
             IconButton(onClick = onCloseDrawer) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Close navigation menu",
+                    contentDescription = t("Close navigation menu", "Fechar menu"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1029,7 +1052,7 @@ private fun ColumnScope.DrawerContentBody(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = "New chat",
+            text = t("New chat", "Novo chat"),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold
         )
@@ -1044,7 +1067,7 @@ private fun ColumnScope.DrawerContentBody(
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Text(
-            text = "NAVIGATE",
+            text = t("NAVIGATE", "NAVEGAR"),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1072,7 +1095,7 @@ private fun ColumnScope.DrawerContentBody(
         drawerTabs.forEach { tab ->
             NavigationDrawerItem(
                 icon = { Icon(tab.icon, contentDescription = null) },
-                label = { Text(tab.title, style = MaterialTheme.typography.labelLarge) },
+                label = { Text(tab.localizedTitle(), style = MaterialTheme.typography.labelLarge) },
                 shape = CircleShape,
                 selected = currentTab == tab,
                 onClick = { onSelectTab(tab) },
@@ -1092,7 +1115,7 @@ private fun ColumnScope.DrawerContentBody(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "RECENT CHATS",
+            text = t("RECENT CHATS", "CHATS RECENTES"),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1133,7 +1156,7 @@ private fun ColumnScope.DrawerContentBody(
                     modifier = Modifier.size(36.dp)
                 )
                 Text(
-                    text = "No previous chats yet",
+                    text = t("No previous chats yet", "Nenhum chat anterior ainda"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1167,7 +1190,7 @@ private fun ColumnScope.DrawerContentBody(
                     label = {
                         Column {
                             Text(
-                                text = conv.title.ifBlank { "Untitled Conversation" },
+                                text = conv.title.ifBlank { t("Untitled Conversation", "Conversa sem título") },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isActiveConv) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
@@ -1199,7 +1222,7 @@ private fun ColumnScope.DrawerContentBody(
 
     NavigationDrawerItem(
         icon = { Icon(Icons.Default.Info, contentDescription = null) },
-        label = { Text("About", style = MaterialTheme.typography.labelLarge) },
+        label = { Text(t("About", "Sobre"), style = MaterialTheme.typography.labelLarge) },
         shape = CircleShape,
         selected = false,
         onClick = onOpenAbout,

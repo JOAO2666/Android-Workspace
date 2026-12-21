@@ -157,6 +157,13 @@ class AppSettings(private val context: Context) {
     )
     val codexModel: StateFlow<String> = _codexModel.asStateFlow()
 
+    private val _appLanguage = MutableStateFlow(
+        prefs.getString(KEY_APP_LANGUAGE, DEFAULT_APP_LANGUAGE)
+            ?.takeIf { it in setOf("system", "pt-BR", "en") }
+            ?: DEFAULT_APP_LANGUAGE
+    )
+    val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
+
     fun setModel(model: String) {
         val old = _selectedModel.value
         prefs.edit().putString(KEY_MODEL, model).apply()
@@ -350,6 +357,14 @@ class AppSettings(private val context: Context) {
         ChatLogger.getInstance(context).logSettings("SET_CODEX_MODEL", "$old -> $trimmed")
     }
 
+    fun setAppLanguage(code: String) {
+        val normalized = com.androidworkspace.ui.i18n.AppLanguage.fromCode(code).code
+        val old = _appLanguage.value
+        prefs.edit().putString(KEY_APP_LANGUAGE, normalized).apply()
+        _appLanguage.value = normalized
+        ChatLogger.getInstance(context).logSettings("SET_APP_LANGUAGE", "$old -> $normalized")
+    }
+
     fun modelForEngine(engine: EngineType): String = when (engine) {
         EngineType.AGY -> _selectedModel.value
         EngineType.OPENCODE -> _openCodeModel.value
@@ -387,6 +402,7 @@ class AppSettings(private val context: Context) {
         private const val KEY_SELECTED_ENGINE = "selected_engine"
         private const val KEY_OPENCODE_MODEL = "opencode_model"
         private const val KEY_CODEX_MODEL = "codex_model"
+        private const val KEY_APP_LANGUAGE = "pref_app_language"
 
         const val DEFAULT_MODEL = "gemini-4-hydrogen-high"
         const val DEFAULT_EFFORT = "high"
@@ -397,6 +413,7 @@ class AppSettings(private val context: Context) {
         const val DEFAULT_VOICE_TTS_RATE = 1.05f
         const val DEFAULT_THEME_MODE = "system"
         const val DEFAULT_THEME_PALETTE = "pale_mist"
+        const val DEFAULT_APP_LANGUAGE = "system"
 
         @Volatile
         private var INSTANCE: AppSettings? = null

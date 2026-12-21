@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.terminal
 
+import com.androidworkspace.ui.i18n.t
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -375,7 +376,7 @@ fun RawTerminalScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = t("Back", "Voltar"),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -383,7 +384,7 @@ fun RawTerminalScreen(
                         IconButton(onClick = onOpenDrawer) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
-                                contentDescription = "Open navigation menu",
+                                contentDescription = t("Open navigation menu", "Abrir menu"),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -413,7 +414,7 @@ fun RawTerminalScreen(
                     val statusSuffix = if (isCurrentSessionRunning) "Running" else "Stopped"
                     Column {
                         Text(
-                            text = "Terminal",
+                            text = t("Terminal", "Terminal"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -455,7 +456,7 @@ fun RawTerminalScreen(
                     IconButton(onClick = { showCommandsSheet = true }) {
                         Icon(
                             imageVector = Icons.Default.Code,
-                            contentDescription = "Command guide & snippets",
+                            contentDescription = t("Command guide & snippets", "Guia de comandos"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -464,7 +465,7 @@ fun RawTerminalScreen(
                         IconButton(onClick = { showOptionsMenu = true }) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
-                                contentDescription = "More terminal actions",
+                                contentDescription = t("More terminal actions", "Mais ações do terminal"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -731,7 +732,7 @@ fun RawTerminalScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear command",
+                                        contentDescription = t("Clear command", "Limpar comando"),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -757,7 +758,7 @@ fun RawTerminalScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.ArrowUpward,
-                                    contentDescription = "Run command",
+                                    contentDescription = t("Run command", "Executar comando"),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -837,7 +838,7 @@ fun RawTerminalScreen(
                     },
                     label = {
                         Text(
-                            text = "Current Engine",
+                            text = t("Current Engine", "Motor atual"),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -905,7 +906,7 @@ fun RawTerminalScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Select text to copy — tap Done when finished",
+                                text = t("Select text to copy — tap Done when finished", "Selecione o texto para copiar e toque em Pronto"),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
@@ -922,7 +923,7 @@ fun RawTerminalScreen(
                                 )
                             ) {
                                 Text(
-                                    text = "Done",
+                                    text = t("Done", "Pronto"),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold
@@ -946,7 +947,7 @@ fun RawTerminalScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Session stopped. Output preserved.",
+                                text = t("Session stopped. Output preserved.", "Sessão encerrada. Saída preservada."),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
@@ -970,7 +971,7 @@ fun RawTerminalScreen(
                                         }
                                     }
                                 ) {
-                                    Text("Save Error", style = MaterialTheme.typography.labelMedium)
+                                    Text(t("Save Error", "Salvar erro"), style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             FilledTonalButton(
@@ -984,7 +985,7 @@ fun RawTerminalScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Restart",
+                                    text = t("Restart", "Reiniciar"),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -1142,13 +1143,13 @@ fun RawTerminalScreen(
                 item(key = "sheet_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Command Guide",
+                            text = t("Command Guide", "Guia de Comandos"),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Tap Run to execute immediately, or Insert to edit in the Command Bar first.",
+                            text = t("Tap Run to execute immediately, or Insert to edit in the Command Bar first.", "Toque em Executar ou em Inserir para editar antes."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1226,7 +1227,7 @@ fun RawTerminalScreen(
                                             .weight(1f)
                                             .defaultMinSize(minHeight = 48.dp)
                                     ) {
-                                        Text("Insert", style = MaterialTheme.typography.labelMedium)
+                                        Text(t("Insert", "Inserir"), style = MaterialTheme.typography.labelMedium)
                                     }
                                     if (!item.needsArgument) {
                                         FilledTonalButton(
@@ -1246,7 +1247,7 @@ fun RawTerminalScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Run", style = MaterialTheme.typography.labelMedium)
+                                            Text(t("Run", "Executar"), style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }

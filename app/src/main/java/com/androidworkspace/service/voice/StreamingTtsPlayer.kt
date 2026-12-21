@@ -141,7 +141,7 @@ class StreamingTtsPlayer(private val context: Context) {
                     }
                     if (status == TextToSpeech.SUCCESS) {
                         val langResult = runCatching {
-                            engine.setLanguage(Locale.getDefault())
+                            engine.setLanguage(com.androidworkspace.ui.i18n.AppLocalization.effectiveLocale(context))
                         }.getOrDefault(TextToSpeech.LANG_MISSING_DATA)
 
                         if (langResult == TextToSpeech.LANG_MISSING_DATA ||
